@@ -28,7 +28,7 @@ One repository-root package supports OpenCode V1 1.18.29 and newer and OpenCode 
 - Executing commands against arbitrary Docker containers.
 - Routing OpenCode file tools through the container. They continue to operate on the shared host workspace.
 - Supporting Windows or Podman in version one.
-- Supporting OpenCode V1 releases older than 1.18.29.
+- OpenCode V1 releases older than 1.18.29 are explicitly unsupported because they lack the dual object entrypoint.
 - Supporting working directories outside the mapped project workspace.
 
 ## User Experience
