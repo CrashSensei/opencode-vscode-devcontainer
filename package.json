@@ -1,0 +1,39 @@
+{
+  "name": "opencode-active-devcontainer",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "files": [
+    "src",
+    "command",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run --exclude test/integration/**",
+    "test:integration": "vitest run test/integration",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dependencies": {
+    "@opencode-ai/plugin": "^1.19.6",
+    "@opencode/plugin": "^2.4.1"
+  },
+  "devDependencies": {
+    "@types/json-schema": "^7.0.15",
+    "@types/node": "^24.10.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  },
+  "keywords": [
+    "opencode",
+    "devcontainer",
+    "docker",
+    "vscode"
+  ],
+  "license": "MIT"
+}
