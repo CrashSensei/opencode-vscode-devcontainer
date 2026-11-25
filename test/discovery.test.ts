@@ -101,6 +101,33 @@ describe("process runner", () => {
 });
 
 describe("discoverContainer", () => {
+  it("rechecks running containers once when a listed container disappears before inspection", async () => {
+    let listingRound = 0;
+    const calls: Array<readonly string[]> = [];
+    const run: Run = async (_command, args) => {
+      calls.push(args);
+      if (args[0] === "ps") {
+        const isLocalFolder = args.includes("label=devcontainer.local_folder");
+        if (isLocalFolder) listingRound += 1;
+        return success(listingRound === 1 && isLocalFolder ? "stale-id\n" : "");
+      }
+      if (args[0] === "inspect") {
+        return {
+          code: 1,
+          stdout: "",
+          stderr: "Error: No such object: stale-id",
+        };
+      }
+      throw new Error(`Unexpected command: ${args.join(" ")}`);
+    };
+
+    await expect(discoverContainer("/host/project", run)).rejects.toThrow(
+      "No running Dev Container matches",
+    );
+    expect(calls.filter((args) => args[0] === "ps")).toHaveLength(6);
+    expect(calls.filter((args) => args[0] === "inspect")).toHaveLength(1);
+  });
+
   it("prefers one exact local-folder label and captures its config", async () => {
     const project = resolve("/host/project");
     const runner = scriptedRunner([

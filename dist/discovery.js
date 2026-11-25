@@ -5,6 +5,9 @@ const localFolderLabel = "devcontainer.local_folder";
 const configPathLabel = "devcontainer.config_file";
 const metadataLabel = "devcontainer.metadata";
 export async function discoverContainer(project, run = runProcess) {
+    return discoverContainerAttempt(project, run, true);
+}
+async function discoverContainerAttempt(project, run, retryMissingInspection) {
     const root = await canonicalPath(project);
     const localFolderIds = await listByLabel(localFolderLabel, run);
     const configPathIds = await listByLabel(configPathLabel, run);
@@ -15,7 +18,13 @@ export async function discoverContainer(project, run = runProcess) {
     if (ids.length === 0) {
         throw noMatch(root);
     }
-    const inspected = assertSuccess(await run("docker", ["inspect", ...ids]), "Docker container inspection");
+    const inspection = await run("docker", ["inspect", ...ids]);
+    if (retryMissingInspection &&
+        inspection.code !== 0 &&
+        /no such (?:object|container)/i.test(inspection.stderr)) {
+        return discoverContainerAttempt(root, run, false);
+    }
+    const inspected = assertSuccess(inspection, "Docker container inspection");
     const containers = parseInspection(inspected.stdout).filter((container) => container.State.Running);
     const exactMatches = [];
     for (const container of containers) {

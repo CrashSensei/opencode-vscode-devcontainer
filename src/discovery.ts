@@ -31,6 +31,14 @@ export async function discoverContainer(
   project: string,
   run: Run = runProcess,
 ): Promise<ContainerSelection> {
+  return discoverContainerAttempt(project, run, true);
+}
+
+async function discoverContainerAttempt(
+  project: string,
+  run: Run,
+  retryMissingInspection: boolean,
+): Promise<ContainerSelection> {
   const root = await canonicalPath(project);
   const localFolderIds = await listByLabel(localFolderLabel, run);
   const configPathIds = await listByLabel(configPathLabel, run);
@@ -43,10 +51,15 @@ export async function discoverContainer(
     throw noMatch(root);
   }
 
-  const inspected = assertSuccess(
-    await run("docker", ["inspect", ...ids]),
-    "Docker container inspection",
-  );
+  const inspection = await run("docker", ["inspect", ...ids]);
+  if (
+    retryMissingInspection &&
+    inspection.code !== 0 &&
+    /no such (?:object|container)/i.test(inspection.stderr)
+  ) {
+    return discoverContainerAttempt(root, run, false);
+  }
+  const inspected = assertSuccess(inspection, "Docker container inspection");
   const containers = parseInspection(inspected.stdout).filter(
     (container) => container.State.Running,
   );
