@@ -1,13 +1,11 @@
 import { Plugin } from "@opencode/plugin";
-
-const plugin = Plugin.define({
-  id: "active-devcontainer",
-  setup() {},
-});
+import { setupV1 } from "./v1.js";
+import { setupV2 } from "./v2.js";
 
 export default {
-  ...plugin,
-  async server() {
-    return {};
-  },
+  ...Plugin.define({
+    id: "active-devcontainer",
+    setup: setupV2,
+  }),
+  server: setupV1,
 };
