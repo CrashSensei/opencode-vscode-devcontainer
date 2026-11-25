@@ -28,21 +28,14 @@ interface ControllerLike {
   execute(input?: string): Promise<string>;
 }
 
-interface V1CommandInstallationOptions {
-  schedule?: (task: () => void) => void;
-  report?: (error: Error) => void;
-}
-
 export function defaultV1ConfigDirectory(
-  platform: NodeJS.Platform = process.platform,
+  _platform: NodeJS.Platform = process.platform,
   home = homedir(),
   xdgConfigHome = process.env.XDG_CONFIG_HOME,
+  opencodeConfigDirectory = process.env.OPENCODE_CONFIG_DIR,
 ): string {
-  const base = xdgConfigHome
-    ? xdgConfigHome
-    : platform === "darwin"
-      ? path.join(home, "Library", "Application Support")
-      : path.join(home, ".config");
+  if (opencodeConfigDirectory) return opencodeConfigDirectory;
+  const base = xdgConfigHome ?? path.join(home, ".config");
   return path.join(base, "opencode");
 }
 
@@ -72,22 +65,13 @@ export async function installV1Command(
   await writeFile(destination, content, "utf8");
 }
 
-export function scheduleV1CommandInstallation(
+async function installPackagedV1Command(
   configDirectory: string,
-  options: V1CommandInstallationOptions = {},
 ): Promise<void> {
-  const schedule = options.schedule ?? ((task) => task());
-  const report =
-    options.report ??
-    ((error: Error) =>
-      console.error("Failed to install the managed devcontainer command:", error));
-  let complete!: () => void;
-  const completion = new Promise<void>((resolve) => (complete = resolve));
-
-  const reportSafely = (error: unknown) => {
+  const report = (error: unknown) => {
     const failure = error instanceof Error ? error : new Error(String(error));
     try {
-      report(failure);
+      console.error("Failed to install the managed devcontainer command:", failure);
     } catch (reportingError) {
       console.error(
         "Failed to report managed devcontainer command installation error:",
@@ -97,29 +81,16 @@ export function scheduleV1CommandInstallation(
   };
 
   try {
-    schedule(() => {
-      void (async () => {
-        try {
-          const commandFile = fileURLToPath(
-            new URL("../command/devcontainer.md", import.meta.url),
-          );
-          await installV1Command(
-            configDirectory,
-            await readFile(commandFile, "utf8"),
-          );
-        } catch (error) {
-          reportSafely(error);
-        } finally {
-          complete();
-        }
-      })();
-    });
+    const commandFile = fileURLToPath(
+      new URL("../command/devcontainer.md", import.meta.url),
+    );
+    await installV1Command(
+      configDirectory,
+      await readFile(commandFile, "utf8"),
+    );
   } catch (error) {
-    reportSafely(error);
-    complete();
+    report(error);
   }
-
-  return completion;
 }
 
 export async function routeV1Bash(
@@ -171,7 +142,7 @@ export const setupV1: Plugin = async ({ directory }) => {
   );
   const router = new Router({ state });
   const controller = new Controller(directory, { state, router });
-  void scheduleV1CommandInstallation(defaultV1ConfigDirectory());
+  await installPackagedV1Command(defaultV1ConfigDirectory());
 
   return createV1Hooks(router, controller, directory);
 };

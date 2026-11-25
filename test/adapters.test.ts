@@ -11,7 +11,6 @@ import {
   defaultV1ConfigDirectory,
   installV1Command,
   routeV1Bash,
-  scheduleV1CommandInstallation,
   setupV1,
 } from "../src/v1.js";
 import {
@@ -136,15 +135,29 @@ describe("plugin adapters", () => {
 });
 
 describe("V1 adapter", () => {
-  it("derives the OpenCode config directory without a bootstrap RPC", () => {
+  it("prefers OPENCODE_CONFIG_DIR for the V1 config directory", () => {
+    expect(
+      defaultV1ConfigDirectory(
+        "linux",
+        "/home/me",
+        "/xdg",
+        "/override",
+      ),
+    ).toBe("/override");
+  });
+
+  it("uses XDG_CONFIG_HOME for the V1 config directory", () => {
     expect(defaultV1ConfigDirectory("linux", "/home/me", "/config")).toBe(
       "/config/opencode",
     );
+  });
+
+  it("uses the xdg-basedir fallback on Linux and macOS", () => {
     expect(defaultV1ConfigDirectory("linux", "/home/me")).toBe(
       "/home/me/.config/opencode",
     );
     expect(defaultV1ConfigDirectory("darwin", "/Users/me")).toBe(
-      "/Users/me/Library/Application Support/opencode",
+      "/Users/me/.config/opencode",
     );
   });
 
@@ -190,89 +203,53 @@ describe("V1 adapter", () => {
     expect(hooks.config).toBeUndefined();
   });
 
-  it("returns hooks without calling client.path.get during bootstrap", async () => {
+  it("persists the shim before returning hooks without client RPC", async () => {
     const configRoot = await mkdtemp(path.join(tmpdir(), "ocdc-v1-home-"));
-    vi.stubEnv("XDG_CONFIG_HOME", configRoot);
-    const get = vi.fn(() => new Promise<never>(() => undefined));
+    vi.stubEnv("OPENCODE_CONFIG_DIR", configRoot);
+    vi.stubEnv("XDG_CONFIG_HOME", "/ignored");
+    const get = vi.fn(() => {
+      throw new Error("client.path.get must not run during setup");
+    });
     try {
-      const outcome = await Promise.race([
-        setupV1({
-          directory: "/project",
-          client: { path: { get } },
-        } as never),
-        new Promise<"blocked">((resolve) =>
-          setImmediate(() => resolve("blocked")),
-        ),
-      ]);
+      const hooks = await setupV1({
+        directory: "/project",
+        client: { path: { get } },
+      } as never);
 
-      expect(outcome).not.toBe("blocked");
-      if (outcome === "blocked") {
-        throw new Error("setupV1 blocked during command installation");
-      }
-      expect(outcome["tool.execute.before"]).toBeTypeOf("function");
-      expect(outcome.tool?.devcontainer).toBeDefined();
+      expect(hooks["tool.execute.before"]).toBeTypeOf("function");
+      expect(hooks.tool?.devcontainer).toBeDefined();
       expect(get).not.toHaveBeenCalled();
-      await vi.waitFor(async () => {
-        await expect(
-          readFile(
-            path.join(configRoot, "opencode", "command", "devcontainer.md"),
-            "utf8",
-          ),
-        ).resolves.toContain("managed-by: opencode-active-devcontainer");
-      });
+      await expect(
+        readFile(path.join(configRoot, "command", "devcontainer.md"), "utf8"),
+      ).resolves.toContain("managed-by: opencode-active-devcontainer");
     } finally {
       vi.unstubAllEnvs();
     }
   });
 
-  it("installs the packaged shim in a controlled background task", async () => {
-    const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
-    let run: (() => void) | undefined;
-    const report = vi.fn();
-
-    const completion = scheduleV1CommandInstallation(
-      config,
-      {
-        schedule: (task) => (run = task),
-        report,
-      },
-    );
-
-    run!();
-    await completion;
-    expect(report).not.toHaveBeenCalled();
-    await expect(
-      readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
-    ).resolves.toMatch(
-      /^---\ndescription: .+\n---\n<!-- managed-by: opencode-active-devcontainer -->/,
-    );
-  });
-
-  it("reports a background command collision without rejecting", async () => {
+  it("reports a shim collision and still returns hooks", async () => {
     const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
     const destination = path.join(config, "command", "devcontainer.md");
     await import("node:fs/promises").then((fs) =>
       fs.mkdir(path.dirname(destination), { recursive: true }),
     );
     await writeFile(destination, "user command");
-    let run: (() => void) | undefined;
-    const report = vi.fn();
+    vi.stubEnv("OPENCODE_CONFIG_DIR", config);
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const hooks = await setupV1({ directory: "/project" } as never);
 
-    const completion = scheduleV1CommandInstallation(
-      config,
-      {
-        schedule: (task) => (run = task),
-        report,
-      },
-    );
-
-    run!();
-    await expect(completion).resolves.toBeUndefined();
-    expect(report).toHaveBeenCalledOnce();
-    expect(report.mock.calls[0]?.[0]).toMatchObject({
-      message: expect.stringContaining("Refusing to overwrite"),
-    });
-    await expect(readFile(destination, "utf8")).resolves.toBe("user command");
+      expect(hooks["tool.execute.before"]).toBeTypeOf("function");
+      expect(hooks.tool?.devcontainer).toBeDefined();
+      expect(report).toHaveBeenCalledOnce();
+      expect(report.mock.calls[0]?.[1]).toMatchObject({
+        message: expect.stringContaining("Refusing to overwrite"),
+      });
+      await expect(readFile(destination, "utf8")).resolves.toBe("user command");
+    } finally {
+      report.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

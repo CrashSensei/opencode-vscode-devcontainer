@@ -8,12 +8,10 @@ import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
-export function defaultV1ConfigDirectory(platform = process.platform, home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME) {
-    const base = xdgConfigHome
-        ? xdgConfigHome
-        : platform === "darwin"
-            ? path.join(home, "Library", "Application Support")
-            : path.join(home, ".config");
+export function defaultV1ConfigDirectory(_platform = process.platform, home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME, opencodeConfigDirectory = process.env.OPENCODE_CONFIG_DIR) {
+    if (opencodeConfigDirectory)
+        return opencodeConfigDirectory;
+    const base = xdgConfigHome ?? path.join(home, ".config");
     return path.join(base, "opencode");
 }
 export async function installV1Command(configDirectory, content) {
@@ -34,42 +32,23 @@ export async function installV1Command(configDirectory, content) {
     await mkdir(directory, { recursive: true });
     await writeFile(destination, content, "utf8");
 }
-export function scheduleV1CommandInstallation(configDirectory, options = {}) {
-    const schedule = options.schedule ?? ((task) => task());
-    const report = options.report ??
-        ((error) => console.error("Failed to install the managed devcontainer command:", error));
-    let complete;
-    const completion = new Promise((resolve) => (complete = resolve));
-    const reportSafely = (error) => {
+async function installPackagedV1Command(configDirectory) {
+    const report = (error) => {
         const failure = error instanceof Error ? error : new Error(String(error));
         try {
-            report(failure);
+            console.error("Failed to install the managed devcontainer command:", failure);
         }
         catch (reportingError) {
             console.error("Failed to report managed devcontainer command installation error:", reportingError);
         }
     };
     try {
-        schedule(() => {
-            void (async () => {
-                try {
-                    const commandFile = fileURLToPath(new URL("../command/devcontainer.md", import.meta.url));
-                    await installV1Command(configDirectory, await readFile(commandFile, "utf8"));
-                }
-                catch (error) {
-                    reportSafely(error);
-                }
-                finally {
-                    complete();
-                }
-            })();
-        });
+        const commandFile = fileURLToPath(new URL("../command/devcontainer.md", import.meta.url));
+        await installV1Command(configDirectory, await readFile(commandFile, "utf8"));
     }
     catch (error) {
-        reportSafely(error);
-        complete();
+        report(error);
     }
-    return completion;
 }
 export async function routeV1Bash(router, project, input, output) {
     if (input.tool !== "bash" || output.args.command === undefined) {
@@ -97,6 +76,6 @@ export const setupV1 = async ({ directory }) => {
     const state = new StateStore(defaultStateFile(process.platform, homedir(), process.env.XDG_STATE_HOME));
     const router = new Router({ state });
     const controller = new Controller(directory, { state, router });
-    void scheduleV1CommandInstallation(defaultV1ConfigDirectory());
+    await installPackagedV1Command(defaultV1ConfigDirectory());
     return createV1Hooks(router, controller, directory);
 };
