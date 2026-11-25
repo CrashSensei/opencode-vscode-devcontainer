@@ -10,8 +10,10 @@ import { Router } from "../../src/router.js";
 const integration = process.env.RUN_DOCKER_INTEGRATION === "1";
 const suite = integration ? describe : describe.skip;
 const processTimeout = 30_000;
-const testTimeout = 90_000;
-const cleanupTimeout = 120_000;
+const timeoutMargin = 30_000;
+// Tests allow eight sequential processes; cleanup independently allows two, plus margin.
+const testTimeout = 8 * processTimeout + timeoutMargin;
+const cleanupTimeout = 2 * processTimeout + timeoutMargin;
 
 let project = "";
 let config = "";
