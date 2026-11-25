@@ -6,19 +6,68 @@ export interface RunResult {
   stderr: string;
 }
 
+export interface RunOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export type Run = (
   command: string,
   args: readonly string[],
+  options?: RunOptions,
 ) => Promise<RunResult>;
 
-export const runProcess: Run = (command, args) =>
+const defaultTimeoutMs = 30_000;
+
+export const runProcess: Run = (command, args, options = {}) =>
   new Promise((resolve, reject) => {
+    const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+      reject(new RangeError("Process timeout must be a non-negative number"));
+      return;
+    }
+    if (options.signal?.aborted) {
+      reject(processError("ProcessAbortError", `${command} was aborted`));
+      return;
+    }
+
     const child = spawn(command, [...args], {
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      options.signal?.removeEventListener("abort", abort);
+    };
+    const settle = (action: () => void) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      action();
+    };
+    const terminate = (error: Error) => {
+      child.kill("SIGKILL");
+      settle(() => reject(error));
+    };
+    const abort = () => {
+      terminate(processError("ProcessAbortError", `${command} was aborted`));
+    };
+    const timeout = setTimeout(() => {
+      terminate(
+        processError(
+          "ProcessTimeoutError",
+          `${command} timed out after ${timeoutMs}ms`,
+        ),
+      );
+    }, timeoutMs);
+    timeout.unref();
+    options.signal?.addEventListener("abort", abort, { once: true });
 
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -28,13 +77,21 @@ export const runProcess: Run = (command, args) =>
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
-    child.on("error", (cause) => {
-      reject(new Error(`Failed to run ${command}: ${cause.message}`, { cause }));
+    child.once("error", (cause) => {
+      settle(() =>
+        reject(new Error(`Failed to run ${command}: ${cause.message}`, { cause })),
+      );
     });
-    child.on("close", (code) => {
-      resolve({ code, stdout, stderr });
+    child.once("close", (code) => {
+      settle(() => resolve({ code, stdout, stderr }));
     });
   });
+
+function processError(name: string, message: string): Error {
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
 
 export function assertSuccess(
   result: RunResult,

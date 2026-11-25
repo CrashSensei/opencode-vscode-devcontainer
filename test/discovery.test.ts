@@ -14,8 +14,8 @@ interface InspectContainer {
   Id: string;
   Name: string;
   State: { Running: boolean };
-  Config: { Labels?: Record<string, string> };
-  Mounts?: Array<{ Type: string; Source: string; Destination: string }>;
+  Config: { Labels?: Record<string, string> | null };
+  Mounts: Array<{ Type: string; Source: string; Destination: string }>;
 }
 
 const success = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
@@ -59,6 +59,34 @@ describe("process runner", () => {
     expect(() => assertSuccess(result, "Node probe")).toThrow(
       "Node probe failed with exit code 7: broken",
     );
+  });
+
+  it("terminates and distinguishes timed-out processes", async () => {
+    await expect(
+      runProcess(
+        process.execPath,
+        ["-e", "setInterval(() => {}, 1_000)"],
+        { timeoutMs: 25 },
+      ),
+    ).rejects.toMatchObject({
+      name: "ProcessTimeoutError",
+      message: expect.stringContaining("timed out after 25ms"),
+    });
+  });
+
+  it("terminates and distinguishes aborted processes", async () => {
+    const controller = new AbortController();
+    const result = runProcess(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1_000)"],
+      { signal: controller.signal, timeoutMs: 1_000 },
+    );
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({
+      name: "ProcessAbortError",
+      message: expect.stringContaining("was aborted"),
+    });
   });
 });
 
@@ -140,6 +168,7 @@ describe("discoverContainer", () => {
           Name: "/no-config",
           State: { Running: true },
           Config: { Labels: { "devcontainer.local_folder": project } },
+          Mounts: [],
         },
       ]),
     ]);
@@ -230,12 +259,14 @@ describe("discoverContainer", () => {
           Name: "/one",
           State: { Running: true },
           Config: { Labels: { "devcontainer.local_folder": project } },
+          Mounts: [],
         },
         {
           Id: "full-two",
           Name: "/two",
           State: { Running: true },
           Config: { Labels: { "devcontainer.local_folder": project } },
+          Mounts: [],
         },
       ]),
     ]);
@@ -276,6 +307,7 @@ describe("discoverContainer", () => {
           Name: "/stopped",
           State: { Running: false },
           Config: { Labels: { "devcontainer.local_folder": project } },
+          Mounts: [],
         },
       ]),
     ]);
@@ -320,7 +352,61 @@ describe("discoverContainer", () => {
     ]);
 
     await expect(discoverContainer("/host/project", runner.run)).rejects.toThrow(
-      "Cannot parse Docker inspection output",
+      "Cannot parse Docker inspect output",
+    );
+  });
+
+  it.each([
+    ["entry", null, "entry 0 must be an object"],
+    [
+      "Id",
+      { Id: 7, Name: "/bad", State: { Running: true }, Config: { Labels: {} }, Mounts: [] },
+      "entry 0.Id must be a string",
+    ],
+    [
+      "Name",
+      { Id: "id", State: { Running: true }, Config: { Labels: {} }, Mounts: [] },
+      "entry 0.Name must be a string",
+    ],
+    [
+      "State.Running",
+      { Id: "id", Name: "/bad", State: { Running: "yes" }, Config: { Labels: {} }, Mounts: [] },
+      "entry 0.State.Running must be a boolean",
+    ],
+    [
+      "Config.Labels",
+      { Id: "id", Name: "/bad", State: { Running: true }, Config: { Labels: [] }, Mounts: [] },
+      "entry 0.Config.Labels must be null or an object of strings",
+    ],
+    [
+      "Config",
+      { Id: "id", Name: "/bad", State: { Running: true }, Config: null, Mounts: [] },
+      "entry 0.Config must be an object",
+    ],
+    [
+      "Config.Labels value",
+      { Id: "id", Name: "/bad", State: { Running: true }, Config: { Labels: { bad: 7 } }, Mounts: [] },
+      "entry 0.Config.Labels must be null or an object of strings",
+    ],
+    [
+      "Mounts",
+      { Id: "id", Name: "/bad", State: { Running: true }, Config: { Labels: {} }, Mounts: {} },
+      "entry 0.Mounts must be an array",
+    ],
+    [
+      "Mounts entry",
+      { Id: "id", Name: "/bad", State: { Running: true }, Config: { Labels: {} }, Mounts: [{}] },
+      "entry 0.Mounts[0] must contain string Type, Source, and Destination",
+    ],
+  ])("rejects malformed valid JSON at %s", async (_field, container, detail) => {
+    const runner = scriptedRunner([
+      success("short\n"),
+      success(),
+      success(JSON.stringify([container])),
+    ]);
+
+    await expect(discoverContainer("/host/project", runner.run)).rejects.toThrow(
+      `Cannot parse Docker inspect output: ${detail}`,
     );
   });
 });

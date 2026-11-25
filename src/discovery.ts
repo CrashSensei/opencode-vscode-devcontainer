@@ -9,12 +9,12 @@ const configPathLabel = "devcontainer.config_file";
 interface DockerContainer {
   Id: string;
   Name: string;
-  State?: { Running?: boolean };
-  Config?: { Labels?: Record<string, string> | null };
-  Mounts?: Array<{
-    Type?: string;
-    Source?: string;
-    Destination?: string;
+  State: { Running: boolean };
+  Config: { Labels: Record<string, string> | null };
+  Mounts: Array<{
+    Type: string;
+    Source: string;
+    Destination: string;
   }>;
 }
 
@@ -44,12 +44,12 @@ export async function discoverContainer(
     "Docker container inspection",
   );
   const containers = parseInspection(inspected.stdout).filter(
-    (container) => container.State?.Running === true,
+    (container) => container.State.Running,
   );
 
   const exactMatches: DockerContainer[] = [];
   for (const container of containers) {
-    const localFolder = container.Config?.Labels?.[localFolderLabel];
+    const localFolder = container.Config.Labels?.[localFolderLabel];
     if (localFolder && (await canonicalPath(localFolder)) === root) {
       exactMatches.push(container);
     }
@@ -64,7 +64,7 @@ export async function discoverContainer(
 
   const mountMatches: ContainerSelection[] = [];
   for (const container of containers) {
-    const labels = container.Config?.Labels;
+    const labels = container.Config.Labels;
     if (!labels || !(localFolderLabel in labels || configPathLabel in labels)) {
       continue;
     }
@@ -72,7 +72,7 @@ export async function discoverContainer(
     let best:
       | { source: string; destination: string; suffix: string }
       | undefined;
-    for (const mount of container.Mounts ?? []) {
+    for (const mount of container.Mounts) {
       if (
         mount.Type !== "bind" ||
         typeof mount.Source !== "string" ||
@@ -135,12 +135,75 @@ function parseInspection(stdout: string): DockerContainer[] {
   try {
     const value: unknown = JSON.parse(stdout);
     if (!Array.isArray(value)) {
-      throw new Error("Expected an array");
+      throw new Error("top-level value must be an array");
     }
-    return value as DockerContainer[];
+    return value.map(validateContainer);
   } catch (cause) {
-    throw new Error("Cannot parse Docker inspection output", { cause });
+    const detail = cause instanceof Error ? `: ${cause.message}` : "";
+    throw new Error(`Cannot parse Docker inspect output${detail}`, { cause });
   }
+}
+
+function validateContainer(value: unknown, index: number): DockerContainer {
+  const context = `entry ${index}`;
+  if (!isRecord(value)) {
+    throw new Error(`${context} must be an object`);
+  }
+  if (typeof value.Id !== "string") {
+    throw new Error(`${context}.Id must be a string`);
+  }
+  if (typeof value.Name !== "string") {
+    throw new Error(`${context}.Name must be a string`);
+  }
+  if (!isRecord(value.State) || typeof value.State.Running !== "boolean") {
+    throw new Error(`${context}.State.Running must be a boolean`);
+  }
+  if (!isRecord(value.Config)) {
+    throw new Error(`${context}.Config must be an object`);
+  }
+  const labels = value.Config.Labels;
+  if (
+    labels !== null &&
+    (!isRecord(labels) ||
+      !Object.values(labels).every((label) => typeof label === "string"))
+  ) {
+    throw new Error(
+      `${context}.Config.Labels must be null or an object of strings`,
+    );
+  }
+  if (!Array.isArray(value.Mounts)) {
+    throw new Error(`${context}.Mounts must be an array`);
+  }
+
+  const mounts = value.Mounts.map((mount, mountIndex) => {
+    if (
+      !isRecord(mount) ||
+      typeof mount.Type !== "string" ||
+      typeof mount.Source !== "string" ||
+      typeof mount.Destination !== "string"
+    ) {
+      throw new Error(
+        `${context}.Mounts[${mountIndex}] must contain string Type, Source, and Destination`,
+      );
+    }
+    return {
+      Type: mount.Type,
+      Source: mount.Source,
+      Destination: mount.Destination,
+    };
+  });
+
+  return {
+    Id: value.Id,
+    Name: value.Name,
+    State: { Running: value.State.Running },
+    Config: { Labels: labels as Record<string, string> | null },
+    Mounts: mounts,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function containsPath(suffix: string): boolean {
@@ -154,7 +217,7 @@ function selection(
   container: DockerContainer,
   match: ContainerSelection["match"],
 ): ContainerSelection {
-  const configPath = container.Config?.Labels?.[configPathLabel];
+  const configPath = container.Config.Labels?.[configPathLabel];
   return {
     id: container.Id,
     name: container.Name.replace(/^\/+/, ""),
