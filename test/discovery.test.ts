@@ -1,0 +1,326 @@
+import { describe, expect, it } from "vitest";
+
+import { resolve } from "node:path";
+
+import { discoverContainer } from "../src/discovery.js";
+import {
+  assertSuccess,
+  runProcess,
+  type Run,
+  type RunResult,
+} from "../src/process.js";
+
+interface InspectContainer {
+  Id: string;
+  Name: string;
+  State: { Running: boolean };
+  Config: { Labels?: Record<string, string> };
+  Mounts?: Array<{ Type: string; Source: string; Destination: string }>;
+}
+
+const success = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
+
+function scriptedRunner(results: readonly RunResult[]) {
+  const calls: Array<{ command: string; args: readonly string[] }> = [];
+  let index = 0;
+  const run: Run = async (command, args) => {
+    calls.push({ command, args });
+    const result = results[index++];
+    if (!result) {
+      throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
+    }
+    return result;
+  };
+  return { calls, run };
+}
+
+function inspect(containers: readonly InspectContainer[]): RunResult {
+  return success(JSON.stringify(containers));
+}
+
+describe("process runner", () => {
+  it("passes arguments literally without shell interpolation", async () => {
+    const argument = "project with spaces; $(touch should-not-run)";
+    const result = await runProcess(process.execPath, [
+      "-e",
+      "process.stdout.write(process.argv[1])",
+      argument,
+    ]);
+
+    expect(assertSuccess(result, "Node probe").stdout).toBe(argument);
+  });
+
+  it("reports command failures with their stderr", async () => {
+    const result = await runProcess(process.execPath, [
+      "-e",
+      "process.stderr.write('broken'); process.exit(7)",
+    ]);
+
+    expect(() => assertSuccess(result, "Node probe")).toThrow(
+      "Node probe failed with exit code 7: broken",
+    );
+  });
+});
+
+describe("discoverContainer", () => {
+  it("prefers one exact local-folder label and captures its config", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success("exact-short\nfallback-short\n"),
+      success("exact-short\nfallback-short\n"),
+      inspect([
+        {
+          Id: "exact-full",
+          Name: "/project-devcontainer",
+          State: { Running: true },
+          Config: {
+            Labels: {
+              "devcontainer.local_folder": project,
+              "devcontainer.config_file": "/host/project/.devcontainer/devcontainer.json",
+            },
+          },
+          Mounts: [],
+        },
+        {
+          Id: "fallback-full",
+          Name: "/broad-mount",
+          State: { Running: true },
+          Config: {
+            Labels: { "devcontainer.config_file": "/host/other/devcontainer.json" },
+          },
+          Mounts: [
+            { Type: "bind", Source: "/host", Destination: "/host-mount" },
+          ],
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).resolves.toEqual({
+      id: "exact-full",
+      name: "project-devcontainer",
+      configFile: "/host/project/.devcontainer/devcontainer.json",
+      match: "label",
+    });
+    expect(runner.calls).toEqual([
+      {
+        command: "docker",
+        args: [
+          "ps",
+          "--filter",
+          "label=devcontainer.local_folder",
+          "--format",
+          "{{.ID}}",
+        ],
+      },
+      {
+        command: "docker",
+        args: [
+          "ps",
+          "--filter",
+          "label=devcontainer.config_file",
+          "--format",
+          "{{.ID}}",
+        ],
+      },
+      {
+        command: "docker",
+        args: ["inspect", "exact-short", "fallback-short"],
+      },
+    ]);
+  });
+
+  it("omits configFile when the exact container has no config label", async () => {
+    const project = resolve("/host/no-config");
+    const runner = scriptedRunner([
+      success("short\n"),
+      success(),
+      inspect([
+        {
+          Id: "full",
+          Name: "/no-config",
+          State: { Running: true },
+          Config: { Labels: { "devcontainer.local_folder": project } },
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).resolves.toEqual({
+      id: "full",
+      name: "no-config",
+      match: "label",
+    });
+  });
+
+  it("uses the longest containing bind mount and POSIX mapping", async () => {
+    const project = resolve("/host/projects/my app");
+    const runner = scriptedRunner([
+      success(),
+      success("short\n"),
+      inspect([
+        {
+          Id: "full",
+          Name: "/mounted",
+          State: { Running: true },
+          Config: {
+            Labels: { "devcontainer.config_file": "/host/config.json" },
+          },
+          Mounts: [
+            { Type: "bind", Source: "/host", Destination: "/mnt/host" },
+            {
+              Type: "bind",
+              Source: "/host/projects",
+              Destination: "/workspaces",
+            },
+            { Type: "volume", Source: project, Destination: "/ignored" },
+          ],
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).resolves.toEqual({
+      id: "full",
+      name: "mounted",
+      configFile: "/host/config.json",
+      match: "mount",
+      containerProjectRoot: "/workspaces/my app",
+    });
+  });
+
+  it("rejects an unrelated container even when it mounts the project", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success("stale-short\n"),
+      success(),
+      inspect([
+        {
+          Id: "unrelated-full",
+          Name: "/unrelated",
+          State: { Running: true },
+          Config: { Labels: {} },
+          Mounts: [
+            { Type: "bind", Source: project, Destination: "/workspace" },
+          ],
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      `No running Dev Container matches ${project}`,
+    );
+  });
+
+  it("reports no match when no labelled containers are running", async () => {
+    const project = resolve("/host/missing");
+    const runner = scriptedRunner([success(), success()]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      `No running Dev Container matches ${project}`,
+    );
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  it("reports every exact-match ID as ambiguous", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success("one\ntwo\n"),
+      success(),
+      inspect([
+        {
+          Id: "full-one",
+          Name: "/one",
+          State: { Running: true },
+          Config: { Labels: { "devcontainer.local_folder": project } },
+        },
+        {
+          Id: "full-two",
+          Name: "/two",
+          State: { Running: true },
+          Config: { Labels: { "devcontainer.local_folder": project } },
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      /Ambiguous.*exact.*full-one.*full-two/i,
+    );
+  });
+
+  it("reports every fallback container ID as ambiguous", async () => {
+    const project = resolve("/host/project");
+    const mounted = (id: string): InspectContainer => ({
+      Id: id,
+      Name: `/${id}`,
+      State: { Running: true },
+      Config: { Labels: { "devcontainer.config_file": `/configs/${id}.json` } },
+      Mounts: [{ Type: "bind", Source: "/host", Destination: "/workspace" }],
+    });
+    const runner = scriptedRunner([
+      success(),
+      success("one\ntwo\n"),
+      inspect([mounted("full-one"), mounted("full-two")]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      /Ambiguous.*mount.*full-one.*full-two/i,
+    );
+  });
+
+  it("excludes stopped containers returned by inspection", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success("short\n"),
+      success(),
+      inspect([
+        {
+          Id: "stopped-full",
+          Name: "/stopped",
+          State: { Running: false },
+          Config: { Labels: { "devcontainer.local_folder": project } },
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      `No running Dev Container matches ${project}`,
+    );
+  });
+
+  it("describes Docker listing and inspection failures", async () => {
+    const listFailure: RunResult = {
+      code: 1,
+      stdout: "",
+      stderr: "daemon unavailable",
+    };
+    await expect(
+      discoverContainer("/host/project", scriptedRunner([listFailure]).run),
+    ).rejects.toThrow(
+      "Docker container listing failed with exit code 1: daemon unavailable",
+    );
+
+    const inspectFailure: RunResult = {
+      code: 2,
+      stdout: "",
+      stderr: "container disappeared",
+    };
+    await expect(
+      discoverContainer(
+        "/host/project",
+        scriptedRunner([success("short\n"), success(), inspectFailure]).run,
+      ),
+    ).rejects.toThrow(
+      "Docker container inspection failed with exit code 2: container disappeared",
+    );
+  });
+
+  it("treats malformed inspection JSON as an error rather than host fallback", async () => {
+    const runner = scriptedRunner([
+      success("short\n"),
+      success(),
+      success("not-json"),
+    ]);
+
+    await expect(discoverContainer("/host/project", runner.run)).rejects.toThrow(
+      "Cannot parse Docker inspection output",
+    );
+  });
+});
