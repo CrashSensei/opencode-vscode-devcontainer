@@ -5,9 +5,9 @@ import { isAbsolute, posix, relative, sep } from "node:path";
 import {
   discoverContainer,
   type ContainerSelection,
-} from "./discovery.js";
-import { assertSuccess, runProcess, type Run } from "./process.js";
-import { canonicalPath } from "./state.js";
+} from "./discovery.ts";
+import { assertSuccess, runProcess, type Run } from "./process.ts";
+import { canonicalPath } from "./state.ts";
 
 export function shellQuote(value: string): string {
   if (value.includes("\0")) {
@@ -52,11 +52,13 @@ export interface RouterResolution {
 }
 
 export class Router {
+  private readonly dependencies: RouterDependencies;
   private readonly discover: NonNullable<RouterDependencies["discover"]>;
   private readonly run: Run;
   private readonly readable: NonNullable<RouterDependencies["readable"]>;
 
-  constructor(private readonly dependencies: RouterDependencies) {
+  constructor(dependencies: RouterDependencies) {
+    this.dependencies = dependencies;
     this.discover = dependencies.discover ?? discoverContainer;
     this.run = dependencies.run ?? runProcess;
     this.readable = dependencies.readable ?? isReadable;

@@ -9,9 +9,9 @@ import {
   type Plugin,
 } from "@opencode-ai/plugin";
 
-import { Controller } from "./controller.js";
-import { Router } from "./router.js";
-import { defaultStateFile, StateStore } from "./state.js";
+import { Controller } from "./controller.ts";
+import { Router } from "./router.ts";
+import { defaultStateFile, StateStore } from "./state.ts";
 
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 
@@ -63,9 +63,10 @@ export async function routeV1Bash(
     return;
   }
 
+  const workdir = output.args.workdir;
   const wrapped = await router.wrap(
     project,
-    output.args.workdir ?? project,
+    workdir ? path.resolve(project, workdir) : project,
     output.args.command,
   );
   if (wrapped !== undefined) {

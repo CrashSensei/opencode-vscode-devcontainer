@@ -67,7 +67,11 @@ function isState(value: unknown): value is State {
 }
 
 export class StateStore {
-  constructor(private readonly stateFile: string) {}
+  private readonly stateFile: string;
+
+  constructor(stateFile: string) {
+    this.stateFile = stateFile;
+  }
 
   async isEnabled(project: string): Promise<boolean> {
     const [state, projectPath] = await Promise.all([

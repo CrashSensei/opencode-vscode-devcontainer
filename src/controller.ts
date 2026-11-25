@@ -1,6 +1,6 @@
-import { assertSuccess, runProcess, type Run } from "./process.js";
-import type { RouterResolution } from "./router.js";
-import { canonicalPath } from "./state.js";
+import { assertSuccess, runProcess, type Run } from "./process.ts";
+import type { RouterResolution } from "./router.ts";
+import { canonicalPath } from "./state.ts";
 
 export type Operation = "on" | "off" | "status";
 
@@ -24,12 +24,13 @@ export function parseOperation(value: string | undefined): Operation {
 }
 
 export class Controller {
+  private readonly project: string;
+  private readonly dependencies: ControllerDependencies;
   private readonly run: Run;
 
-  constructor(
-    private readonly project: string,
-    private readonly dependencies: ControllerDependencies,
-  ) {
+  constructor(project: string, dependencies: ControllerDependencies) {
+    this.project = project;
+    this.dependencies = dependencies;
     this.run = dependencies.run ?? runProcess;
   }
 

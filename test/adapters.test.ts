@@ -1,7 +1,9 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { Host } from "@opencode/plugin/host";
 
 import plugin from "../src/index.js";
 import {
@@ -105,9 +107,44 @@ describe("plugin adapters", () => {
     expect(v1Output.args.command).toBe("dangerous");
     expect(v2Event.command).toBe("dangerous");
   });
+
+  it("exports the server entrypoint required by package loaders", () => {
+    const server = import.meta.resolve("opencode-active-devcontainer/server");
+
+    expect(fileURLToPath(server)).toBe(
+      fileURLToPath(new URL("../src/index.ts", import.meta.url)),
+    );
+  });
+
+  it("loads the raw TypeScript graph through the V2 Node Host API", async () => {
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const entrypoint = Host.resolve({ directory: root }).server;
+
+    expect(entrypoint).toBeDefined();
+    const loaded = (await Host.load(entrypoint!)) as {
+      default?: { id?: string; setup?: unknown; server?: unknown };
+    };
+    expect(loaded.default).toMatchObject({ id: "active-devcontainer" });
+    expect(loaded.default?.setup).toBeTypeOf("function");
+    expect(loaded.default?.server).toBeTypeOf("function");
+  });
 });
 
 describe("V1 adapter", () => {
+  it.each([
+    ["omitted", undefined, "/project"],
+    ["empty", "", "/project"],
+    ["relative", "packages/api", "/project/packages/api"],
+    ["absolute", "/tmp/build", "/tmp/build"],
+  ])("normalizes %s bash workdir", async (_name, workdir, expected) => {
+    const router = { wrap: vi.fn(async () => "wrapped") };
+    const output = { args: { command: "pwd", workdir } };
+
+    await routeV1Bash(router, "/project", { tool: "bash" }, output);
+
+    expect(router.wrap).toHaveBeenCalledWith("/project", expected, "pwd");
+  });
+
   it("exposes a devcontainer tool that returns controller output", async () => {
     const execute = vi.fn(async (action?: string) => `controller:${action}`);
     const hooks = createV1Hooks(
