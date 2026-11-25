@@ -1,6 +1,8 @@
 import {
   chmod,
+  link,
   mkdir,
+  open,
   readFile,
   realpath,
   rename,
@@ -20,6 +22,13 @@ interface LockOwner {
   pid: number;
   token: string;
 }
+
+interface LockSnapshot {
+  contents: string;
+  modifiedAt: number;
+}
+
+class LockLostError extends Error {}
 
 const emptyState = (): State => ({ version: 1, projects: {} });
 const staleLockAgeMs = 30_000;
@@ -85,7 +94,7 @@ export class StateStore {
 
   async setEnabled(project: string, enabled: boolean): Promise<void> {
     const projectPath = await canonicalPath(project);
-    await this.withLock(async () => {
+    await this.withLock(async (token) => {
       const state = await this.read();
 
       if (enabled) {
@@ -94,7 +103,7 @@ export class StateStore {
         delete state.projects[projectPath];
       }
 
-      await this.write(state);
+      await this.write(state, token);
     });
   }
 
@@ -120,7 +129,7 @@ export class StateStore {
     }
   }
 
-  private async write(state: State): Promise<void> {
+  private async write(state: State, lockToken: string): Promise<void> {
     const directory = dirname(this.stateFile);
     await this.createPrivateDirectories(directory);
 
@@ -135,6 +144,9 @@ export class StateStore {
         mode: 0o600,
       });
       await chmod(temporaryFile, 0o600);
+      if (!(await this.ownsLock(lockToken))) {
+        throw new LockLostError();
+      }
       await rename(temporaryFile, this.stateFile);
     } catch (error) {
       await rm(temporaryFile, { force: true });
@@ -142,176 +154,151 @@ export class StateStore {
     }
   }
 
-  private async withLock<T>(action: () => Promise<T>): Promise<T> {
-    const token = await this.acquireLock();
-    try {
-      return await action();
-    } finally {
-      await this.releaseLock(token);
+  private async withLock<T>(action: (token: string) => Promise<T>): Promise<T> {
+    while (true) {
+      const owner = await this.acquireLock();
+      try {
+        return await action(owner.token);
+      } catch (error) {
+        if (!(error instanceof LockLostError)) {
+          throw error;
+        }
+      } finally {
+        await this.releaseLock(owner.contents);
+      }
     }
   }
 
-  private async acquireLock(): Promise<string> {
-    const lockDirectory = `${this.stateFile}.lock`;
+  private async acquireLock(): Promise<LockOwner & { contents: string }> {
+    const lockFile = `${this.stateFile}.lock`;
     await this.createPrivateDirectories(dirname(this.stateFile));
 
     while (true) {
       const token = randomUUID();
-      let created = false;
+      const owner = { pid: process.pid, token } satisfies LockOwner;
+      const contents = JSON.stringify(owner);
+      let handle;
       try {
-        await mkdir(lockDirectory, { mode: 0o700 });
-        created = true;
-        await chmod(lockDirectory, 0o700);
+        handle = await open(lockFile, "wx", 0o600);
       } catch (error) {
-        if (created) {
-          await rm(lockDirectory, { recursive: true, force: true });
-          throw error;
-        }
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
           throw error;
         }
-        await this.removeStaleLock(lockDirectory);
+        await this.removeStaleLock(lockFile);
         await new Promise((resolveDelay) => setTimeout(resolveDelay, lockRetryMs));
         continue;
       }
 
       try {
-        const ownerFile = join(lockDirectory, "owner.json");
-        await writeFile(
-          ownerFile,
-          JSON.stringify({ pid: process.pid, token } satisfies LockOwner),
-          { encoding: "utf8", flag: "wx", mode: 0o600 },
-        );
-        await chmod(ownerFile, 0o600);
-        return token;
+        await handle.writeFile(contents, "utf8");
+        await handle.chmod(0o600);
+        await handle.sync();
+        return { ...owner, contents };
       } catch (error) {
-        await rm(lockDirectory, { recursive: true, force: true });
+        await handle.close();
+        handle = undefined;
+        const partialContents = await readFile(lockFile, "utf8").catch(
+          () => undefined,
+        );
+        if (partialContents !== undefined) {
+          await this.removeMatchingLock(lockFile, partialContents);
+        }
         throw error;
+      } finally {
+        await handle?.close();
       }
     }
   }
 
-  private async removeStaleLock(lockDirectory: string): Promise<void> {
-    let lockStat;
+  private async removeStaleLock(lockFile: string): Promise<void> {
+    const snapshot = await this.readLock(lockFile);
+    if (
+      snapshot !== undefined &&
+      Date.now() - snapshot.modifiedAt > staleLockAgeMs
+    ) {
+      await this.removeMatchingLock(lockFile, snapshot.contents);
+    }
+  }
+
+  private async readLock(lockFile: string): Promise<LockSnapshot | undefined> {
+    let handle;
     try {
-      lockStat = await stat(lockDirectory);
+      handle = await open(lockFile, "r");
+      const lockStat = await handle.stat();
+      if (!lockStat.isDirectory()) {
+        const contents = await handle.readFile("utf8");
+        return { contents, modifiedAt: lockStat.mtimeMs };
+      }
+
+      await handle.close();
+      handle = undefined;
+      const contents = await readFile(join(lockFile, "owner.json"), "utf8");
+      const currentStat = await stat(lockFile);
+      if (
+        currentStat.dev !== lockStat.dev ||
+        currentStat.ino !== lockStat.ino
+      ) {
+        return undefined;
+      }
+      return { contents, modifiedAt: currentStat.mtimeMs };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return;
+        return undefined;
       }
       throw error;
-    }
-
-    if (!(await this.isStaleLock(lockDirectory, lockStat.mtimeMs))) {
-      return;
-    }
-
-    const cleanupDirectory = `${lockDirectory}.cleanup-${lockStat.dev}-${lockStat.ino}`;
-    let cleanupCreated = false;
-    try {
-      await mkdir(cleanupDirectory, { mode: 0o700 });
-      cleanupCreated = true;
-      await chmod(cleanupDirectory, 0o700);
-    } catch (error) {
-      if (cleanupCreated) {
-        await rm(cleanupDirectory, { recursive: true, force: true });
-        throw error;
-      }
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-        await this.removeAbandonedCleanup(cleanupDirectory);
-        return;
-      }
-      throw error;
-    }
-
-    try {
-      let currentStat;
-      try {
-        currentStat = await stat(lockDirectory);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          throw error;
-        }
-      }
-      if (
-        currentStat === undefined ||
-        currentStat.dev !== lockStat.dev ||
-        currentStat.ino !== lockStat.ino ||
-        !(await this.isStaleLock(lockDirectory, currentStat.mtimeMs))
-      ) {
-        return;
-      }
-
-      const quarantine = `${lockDirectory}.stale-${randomUUID()}`;
-      await rename(lockDirectory, quarantine);
-      await rm(quarantine, { recursive: true, force: true });
     } finally {
-      await rm(cleanupDirectory, { recursive: true, force: true });
+      await handle?.close();
     }
   }
 
-  private async removeAbandonedCleanup(cleanupDirectory: string): Promise<void> {
-    try {
-      const cleanupStat = await stat(cleanupDirectory);
-      if (Date.now() - cleanupStat.mtimeMs <= staleLockAgeMs) {
-        return;
-      }
-
-      const quarantine = `${cleanupDirectory}.stale-${randomUUID()}`;
-      await rename(cleanupDirectory, quarantine);
-      await rm(quarantine, { recursive: true, force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        throw error;
-      }
-    }
-  }
-
-  private async isStaleLock(
-    lockDirectory: string,
-    modifiedAt: number,
+  private async removeMatchingLock(
+    lockFile: string,
+    expectedContents: string,
   ): Promise<boolean> {
+    const quarantine = `${lockFile}.stale-${randomUUID()}`;
     try {
-      const owner = JSON.parse(
-        await readFile(join(lockDirectory, "owner.json"), "utf8"),
-      ) as Partial<LockOwner>;
-      if (
-        typeof owner.pid !== "number" ||
-        !Number.isInteger(owner.pid) ||
-        typeof owner.token !== "string" ||
-        owner.token.length === 0
-      ) {
-        return Date.now() - modifiedAt > staleLockAgeMs;
-      }
-
-      try {
-        process.kill(owner.pid, 0);
+      await rename(lockFile, quarantine);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return false;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "ESRCH";
       }
+      throw error;
+    }
+
+    const movedLock = await this.readLock(quarantine);
+    if (movedLock?.contents === expectedContents) {
+      await rm(quarantine, { recursive: true, force: true });
+      return true;
+    }
+
+    try {
+      await link(quarantine, lockFile);
+      await rm(quarantine, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+    }
+    return false;
+  }
+
+  private async ownsLock(token: string): Promise<boolean> {
+    const snapshot = await this.readLock(`${this.stateFile}.lock`);
+    if (snapshot === undefined) {
+      return false;
+    }
+    try {
+      return (JSON.parse(snapshot.contents) as Partial<LockOwner>).token === token;
     } catch {
-      return Date.now() - modifiedAt > staleLockAgeMs;
+      return false;
     }
   }
 
-  private async releaseLock(token: string): Promise<void> {
-    const lockDirectory = `${this.stateFile}.lock`;
-    try {
-      const owner = JSON.parse(
-        await readFile(join(lockDirectory, "owner.json"), "utf8"),
-      ) as Partial<LockOwner>;
-      if (owner.pid !== process.pid || owner.token !== token) {
-        return;
-      }
-
-      const quarantine = `${lockDirectory}.release-${token}`;
-      await rename(lockDirectory, quarantine);
-      await rm(quarantine, { recursive: true, force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        throw error;
-      }
+  private async releaseLock(contents: string): Promise<void> {
+    const lockFile = `${this.stateFile}.lock`;
+    const snapshot = await this.readLock(lockFile);
+    if (snapshot?.contents === contents) {
+      await this.removeMatchingLock(lockFile, contents);
     }
   }
 
