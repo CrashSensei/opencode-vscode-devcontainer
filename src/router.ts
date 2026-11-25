@@ -99,24 +99,25 @@ export class Router {
       ...(configPath ? ["--config", configPath] : []),
       "pwd",
     ];
+    const compatibility =
+      "A compatible Dev Containers CLI with exec --container-id support is required; version 0.91.0 or newer is recommended";
+    const probeDescription = `${compatibility}. Dev Container exact-ID probe for ${selection.id}`;
 
     let result;
     try {
       result = await this.run("devcontainer", args, { timeoutMs: 30_000 });
     } catch (cause) {
+      const detail = cause instanceof Error ? `: ${cause.message}` : "";
       throw new Error(
-        `Cannot probe Dev Container ${selection.id} by exact container ID`,
+        `Cannot probe Dev Container ${selection.id} by exact container ID. ${compatibility}${detail}`,
         { cause },
       );
     }
-    const probe = assertSuccess(
-      result,
-      `Dev Container exact-ID probe for ${selection.id}`,
-    );
+    const probe = assertSuccess(result, probeDescription);
     const probedRoot = probe.stdout.trim();
     if (!posix.isAbsolute(probedRoot)) {
       throw new Error(
-        `Dev Container exact-ID probe for ${selection.id} returned a non-absolute path: ${JSON.stringify(probedRoot)}`,
+        `${probeDescription} returned a non-absolute path: ${JSON.stringify(probedRoot)}`,
       );
     }
 

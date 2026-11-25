@@ -309,6 +309,22 @@ describe("Router", () => {
     );
   });
 
+  it("explains exact-ID CLI compatibility without hiding probe failure detail", async () => {
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({ code: 7, stdout: "", stderr: "unsupported option" }),
+    });
+
+    await expect(router.resolve("/host/project")).rejects.toThrow(
+      /compatible Dev Containers CLI.*exec --container-id.*required.*0\.91\.0.*recommended.*exit code 7.*unsupported option/i,
+    );
+  });
+
   it("rejects a successful probe that returns a non-absolute path", async () => {
     const router = new Router({
       state: { isEnabled: async () => true },
