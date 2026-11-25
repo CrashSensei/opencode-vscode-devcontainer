@@ -14,7 +14,7 @@ import { Controller } from "./controller.js";
 import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
 
-const marker = "<!-- managed-by: opencode-active-devcontainer -->";
+const marker = "<!-- managed-by: opencode-vscode-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
 
 interface RouterLike {
@@ -46,7 +46,7 @@ export async function installV1Command(
   beforeRename?: () => Promise<void>,
 ): Promise<void> {
   const directory = path.join(configDirectory, "command");
-  const destination = path.join(directory, "devcontainer.md");
+  const destination = path.join(directory, "vs-devcontainer.md");
   let existing: string | undefined;
 
   try {
@@ -70,7 +70,7 @@ export async function installV1Command(
   }
 
   await mkdir(directory, { recursive: true });
-  const temporary = path.join(directory, `.devcontainer.md.${randomUUID()}.tmp`);
+  const temporary = path.join(directory, `.vs-devcontainer.md.${randomUUID()}.tmp`);
   let handle;
   try {
     handle = await open(temporary, "wx", 0o600);
@@ -91,10 +91,10 @@ async function installPackagedV1Command(
   const report = (error: unknown) => {
     const failure = error instanceof Error ? error : new Error(String(error));
     try {
-      console.error("Failed to install the managed devcontainer command:", failure);
+      console.error("Failed to install the managed VS Code devcontainer command:", failure);
     } catch (reportingError) {
       console.error(
-        "Failed to report managed devcontainer command installation error:",
+        "Failed to report managed VS Code devcontainer command installation error:",
         reportingError,
       );
     }
@@ -102,7 +102,7 @@ async function installPackagedV1Command(
 
   try {
     const commandFile = fileURLToPath(
-      new URL("../command/devcontainer.md", import.meta.url),
+      new URL("../command/vs-devcontainer.md", import.meta.url),
     );
     await installV1Command(
       configDirectory,
@@ -141,7 +141,7 @@ export function createV1Hooks(
 ): Hooks {
   return {
     tool: {
-      devcontainer: tool({
+      vs_devcontainer: tool({
         description: commandDescription,
         args: { action: tool.schema.string().optional() },
         execute: async ({ action }) => controller.execute(action),

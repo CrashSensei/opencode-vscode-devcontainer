@@ -22,7 +22,7 @@ import {
 
 describe("plugin adapters", () => {
   it("exposes the official dual plugin contract", () => {
-    expect(plugin.id).toBe("active-devcontainer");
+    expect(plugin.id).toBe("vscode-devcontainer");
     expect(plugin.setup).toBe(setupV2);
     expect(plugin.server).toBe(setupV1);
   });
@@ -110,7 +110,7 @@ describe("plugin adapters", () => {
   });
 
   it("exports the server entrypoint required by package loaders", () => {
-    const server = import.meta.resolve("opencode-active-devcontainer/server");
+    const server = import.meta.resolve("opencode-vscode-devcontainer/server");
 
     expect(fileURLToPath(server)).toBe(
       fileURLToPath(new URL("../dist/index.js", import.meta.url)),
@@ -128,7 +128,7 @@ describe("plugin adapters", () => {
     const loaded = (await Host.load(entrypoint!)) as {
       default?: { id?: string; setup?: unknown; server?: unknown };
     };
-    expect(loaded.default).toMatchObject({ id: "active-devcontainer" });
+    expect(loaded.default).toMatchObject({ id: "vscode-devcontainer" });
     expect(loaded.default?.setup).toBeTypeOf("function");
     expect(loaded.default?.server).toBeTypeOf("function");
   });
@@ -181,7 +181,7 @@ describe("V1 adapter", () => {
     expect(router.wrap).toHaveBeenCalledWith("/project", expected, "pwd");
   });
 
-  it("exposes a devcontainer tool that returns controller output", async () => {
+  it("exposes only the VS Code devcontainer tool", async () => {
     const execute = vi.fn(async (action?: string) => `controller:${action}`);
     const hooks = createV1Hooks(
       { wrap: vi.fn() },
@@ -190,13 +190,14 @@ describe("V1 adapter", () => {
     );
 
     await expect(
-      hooks.tool!.devcontainer.execute({ action: "on" }, {} as never),
+      hooks.tool!.vs_devcontainer.execute({ action: "on" }, {} as never),
     ).resolves.toBe("controller:on");
     await expect(
-      hooks.tool!.devcontainer.execute({}, {} as never),
+      hooks.tool!.vs_devcontainer.execute({}, {} as never),
     ).resolves.toBe("controller:undefined");
     expect(execute).toHaveBeenCalledWith("on");
     expect(execute).toHaveBeenCalledWith(undefined);
+    expect(hooks.tool).not.toHaveProperty("devcontainer");
   });
 
   it("does not inject a runtime command after V1 command discovery", () => {
@@ -223,11 +224,11 @@ describe("V1 adapter", () => {
       } as never);
 
       expect(hooks["tool.execute.before"]).toBeTypeOf("function");
-      expect(hooks.tool?.devcontainer).toBeDefined();
+      expect(hooks.tool?.vs_devcontainer).toBeDefined();
       expect(get).not.toHaveBeenCalled();
       await expect(
-        readFile(path.join(configRoot, "command", "devcontainer.md"), "utf8"),
-      ).resolves.toContain("managed-by: opencode-active-devcontainer");
+        readFile(path.join(configRoot, "command", "vs-devcontainer.md"), "utf8"),
+      ).resolves.toContain("managed-by: opencode-vscode-devcontainer");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -235,7 +236,7 @@ describe("V1 adapter", () => {
 
   it("reports a shim collision and still returns hooks", async () => {
     const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
-    const destination = path.join(config, "command", "devcontainer.md");
+    const destination = path.join(config, "command", "vs-devcontainer.md");
     await import("node:fs/promises").then((fs) =>
       fs.mkdir(path.dirname(destination), { recursive: true }),
     );
@@ -246,7 +247,7 @@ describe("V1 adapter", () => {
       const hooks = await setupV1({ directory: "/project" } as never);
 
       expect(hooks["tool.execute.before"]).toBeTypeOf("function");
-      expect(hooks.tool?.devcontainer).toBeDefined();
+      expect(hooks.tool?.vs_devcontainer).toBeDefined();
       expect(report).toHaveBeenCalledOnce();
       expect(report.mock.calls[0]?.[1]).toMatchObject({
         message: expect.stringContaining("Refusing to overwrite"),
@@ -262,19 +263,25 @@ describe("V1 adapter", () => {
 describe("V1 command shim", () => {
   it("creates and updates only its managed command", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-"));
-    const marker = "<!-- managed-by: opencode-active-devcontainer -->";
+    const marker = "<!-- managed-by: opencode-vscode-devcontainer -->";
+    const legacy = path.join(root, "command", "devcontainer.md");
+    await mkdir(path.dirname(legacy), { recursive: true });
+    await writeFile(legacy, "legacy command remains untouched");
 
     await installV1Command(root, `${marker}\nmanaged v1`);
     await installV1Command(root, `${marker}\nmanaged v2`);
 
     expect(
-      await readFile(path.join(root, "command", "devcontainer.md"), "utf8"),
+      await readFile(path.join(root, "command", "vs-devcontainer.md"), "utf8"),
     ).toBe(`${marker}\nmanaged v2`);
+    await expect(readFile(legacy, "utf8")).resolves.toBe(
+      "legacy command remains untouched",
+    );
   });
 
   it("refuses to overwrite an unrelated command", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-"));
-    const destination = path.join(root, "command", "devcontainer.md");
+    const destination = path.join(root, "command", "vs-devcontainer.md");
     await import("node:fs/promises").then((fs) =>
       fs.mkdir(path.dirname(destination), { recursive: true }),
     );
@@ -283,7 +290,7 @@ describe("V1 command shim", () => {
     await expect(
       installV1Command(
         root,
-        "<!-- managed-by: opencode-active-devcontainer -->\nmanaged",
+        "<!-- managed-by: opencode-vscode-devcontainer -->\nmanaged",
       ),
     ).rejects.toThrow("Refusing to overwrite");
     await expect(readFile(destination, "utf8")).resolves.toBe("user command");
@@ -293,9 +300,9 @@ describe("V1 command shim", () => {
     const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-"));
     const outside = path.join(root, "outside.md");
     const commandDirectory = path.join(root, "config", "command");
-    const destination = path.join(commandDirectory, "devcontainer.md");
+    const destination = path.join(commandDirectory, "vs-devcontainer.md");
     const original =
-      "<!-- managed-by: opencode-active-devcontainer -->\noutside target";
+      "<!-- managed-by: opencode-vscode-devcontainer -->\noutside target";
     await writeFile(outside, original);
     await mkdir(commandDirectory, { recursive: true });
     await symlink(outside, destination);
@@ -303,7 +310,7 @@ describe("V1 command shim", () => {
     await expect(
       installV1Command(
         path.join(root, "config"),
-        "<!-- managed-by: opencode-active-devcontainer -->\nreplacement",
+        "<!-- managed-by: opencode-vscode-devcontainer -->\nreplacement",
       ),
     ).rejects.toThrow("symlink");
     await expect(readFile(outside, "utf8")).resolves.toBe(original);
@@ -312,9 +319,9 @@ describe("V1 command shim", () => {
   it("atomically replaces a raced destination symlink without touching its target", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-race-"));
     const commandDirectory = path.join(root, "command");
-    const destination = path.join(commandDirectory, "devcontainer.md");
+    const destination = path.join(commandDirectory, "vs-devcontainer.md");
     const outside = path.join(root, "outside.md");
-    const marker = "<!-- managed-by: opencode-active-devcontainer -->";
+    const marker = "<!-- managed-by: opencode-vscode-devcontainer -->";
     await mkdir(commandDirectory);
     await writeFile(destination, `${marker}\nold`);
     await writeFile(outside, "outside must not change");
@@ -386,7 +393,7 @@ describe("V2 adapter", () => {
     await shellHook!(event);
     expect(event.command).toBe("wrapped");
     expect(command).toMatchObject({
-      name: "devcontainer",
+      name: "vs-devcontainer",
       description: expect.any(String),
     });
 

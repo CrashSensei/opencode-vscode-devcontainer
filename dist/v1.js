@@ -7,7 +7,7 @@ import { tool, } from "@opencode-ai/plugin";
 import { Controller } from "./controller.js";
 import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
-const marker = "<!-- managed-by: opencode-active-devcontainer -->";
+const marker = "<!-- managed-by: opencode-vscode-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
 export function defaultV1ConfigDirectory(_platform = process.platform, home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME, opencodeConfigDirectory = process.env.OPENCODE_CONFIG_DIR) {
     if (opencodeConfigDirectory)
@@ -17,7 +17,7 @@ export function defaultV1ConfigDirectory(_platform = process.platform, home = ho
 }
 export async function installV1Command(configDirectory, content, beforeRename) {
     const directory = path.join(configDirectory, "command");
-    const destination = path.join(directory, "devcontainer.md");
+    const destination = path.join(directory, "vs-devcontainer.md");
     let existing;
     try {
         const destinationStat = await lstat(destination);
@@ -35,7 +35,7 @@ export async function installV1Command(configDirectory, content, beforeRename) {
         throw new Error(`Refusing to overwrite unrelated OpenCode command at ${destination}`);
     }
     await mkdir(directory, { recursive: true });
-    const temporary = path.join(directory, `.devcontainer.md.${randomUUID()}.tmp`);
+    const temporary = path.join(directory, `.vs-devcontainer.md.${randomUUID()}.tmp`);
     let handle;
     try {
         handle = await open(temporary, "wx", 0o600);
@@ -54,14 +54,14 @@ async function installPackagedV1Command(configDirectory) {
     const report = (error) => {
         const failure = error instanceof Error ? error : new Error(String(error));
         try {
-            console.error("Failed to install the managed devcontainer command:", failure);
+            console.error("Failed to install the managed VS Code devcontainer command:", failure);
         }
         catch (reportingError) {
-            console.error("Failed to report managed devcontainer command installation error:", reportingError);
+            console.error("Failed to report managed VS Code devcontainer command installation error:", reportingError);
         }
     };
     try {
-        const commandFile = fileURLToPath(new URL("../command/devcontainer.md", import.meta.url));
+        const commandFile = fileURLToPath(new URL("../command/vs-devcontainer.md", import.meta.url));
         await installV1Command(configDirectory, await readFile(commandFile, "utf8"));
     }
     catch (error) {
@@ -81,7 +81,7 @@ export async function routeV1Bash(router, project, input, output) {
 export function createV1Hooks(router, controller, project) {
     return {
         tool: {
-            devcontainer: tool({
+            vs_devcontainer: tool({
                 description: commandDescription,
                 args: { action: tool.schema.string().optional() },
                 execute: async ({ action }) => controller.execute(action),

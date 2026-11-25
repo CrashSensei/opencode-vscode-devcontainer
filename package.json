@@ -1,5 +1,5 @@
 {
-  "name": "opencode-active-devcontainer",
+  "name": "opencode-vscode-devcontainer",
   "version": "0.1.0",
   "type": "module",
   "exports": {

@@ -91,7 +91,7 @@ suite("OpenCode V1.18.29 installed-package acceptance", () => {
     const installed = path.join(
       installation,
       "node_modules",
-      "opencode-active-devcontainer",
+      "opencode-vscode-devcontainer",
     );
     const environment = {
       ...process.env,
@@ -120,8 +120,8 @@ suite("OpenCode V1.18.29 installed-package acceptance", () => {
     });
     expect(first.stderr).toBe("");
     await expect(
-      readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
-    ).resolves.toContain("managed-by: opencode-active-devcontainer");
+      readFile(path.join(config, "command", "vs-devcontainer.md"), "utf8"),
+    ).resolves.toContain("managed-by: opencode-vscode-devcontainer");
     await expect(runTool(installed, repository, environment, "status")).resolves.toEqual({
       hasTool: true,
       result: expect.stringContaining("routing is disabled"),
@@ -135,14 +135,14 @@ suite("OpenCode V1.18.29 installed-package acceptance", () => {
     const resolved = JSON.parse(second.stdout) as {
       command?: Record<string, { template?: string }>;
     };
-    expect(resolved.command?.devcontainer?.template).toContain(
-      "Call the `devcontainer` tool",
+    expect(resolved.command?.["vs-devcontainer"]?.template).toContain(
+      "Call the `vs_devcontainer` tool",
     );
 
     const stateFile = path.join(
       state,
       "opencode",
-      "active-devcontainer",
+      "vscode-devcontainer",
       "state.json",
     );
     await mkdir(path.dirname(stateFile), { recursive: true });
@@ -175,7 +175,7 @@ async function runTool(
   const script = [
     `const plugin = (await import(${JSON.stringify(entrypoint)})).default;`,
     `const hooks = await plugin.server({ directory: ${JSON.stringify(repository)} });`,
-    "const command = hooks.tool?.devcontainer;",
+    "const command = hooks.tool?.vs_devcontainer;",
     `const result = await command.execute({ action: ${JSON.stringify(action)} }, {});`,
     "process.stdout.write(JSON.stringify({ hasTool: Boolean(command), result }));",
   ].join("\n");

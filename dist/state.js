@@ -5,12 +5,12 @@ import { lock } from "proper-lockfile";
 const emptyState = () => ({ version: 1, projects: {} });
 export function defaultStateFile(platform, home, xdgStateHome) {
     if (xdgStateHome) {
-        return join(xdgStateHome, "opencode", "active-devcontainer", "state.json");
+        return join(xdgStateHome, "opencode", "vscode-devcontainer", "state.json");
     }
     const stateHome = platform === "darwin"
         ? join(home, "Library", "Application Support")
         : join(home, ".local", "state");
-    return join(stateHome, "opencode", "active-devcontainer", "state.json");
+    return join(stateHome, "opencode", "vscode-devcontainer", "state.json");
 }
 export async function canonicalPath(path) {
     const absolutePath = resolve(path);

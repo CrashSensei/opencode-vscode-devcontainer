@@ -89,7 +89,7 @@ export class Router {
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(
-        `Cannot route shell command for ${project}: ${detail}. Run /devcontainer status for details or /devcontainer off to disable routing.`,
+        `Cannot route shell command for ${project}: ${detail}. Run /vs-devcontainer status for details or /vs-devcontainer off to disable routing.`,
         { cause },
       );
     }

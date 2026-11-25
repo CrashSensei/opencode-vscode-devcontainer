@@ -127,11 +127,11 @@ describe("installed package", () => {
       const installed = path.join(
         installation,
         "node_modules",
-        "opencode-active-devcontainer",
+        "opencode-vscode-devcontainer",
       );
       const entrypoint = Host.resolve({
         directory: installed,
-        name: "opencode-active-devcontainer",
+        name: "opencode-vscode-devcontainer",
       }).server;
       expect(entrypoint).toBeDefined();
       expect(fileURLToPath(entrypoint!)).toBe(
@@ -147,7 +147,7 @@ describe("installed package", () => {
           }>;
         };
       };
-      expect(loaded.default).toMatchObject({ id: "active-devcontainer" });
+      expect(loaded.default).toMatchObject({ id: "vscode-devcontainer" });
       expect(loaded.default?.setup).toBeTypeOf("function");
       expect(loaded.default?.server).toBeTypeOf("function");
 
@@ -165,10 +165,11 @@ describe("installed package", () => {
             },
           },
         });
-        expect(hooks.tool?.devcontainer).toBeDefined();
+        expect(hooks.tool?.vs_devcontainer).toBeDefined();
+        expect(hooks.tool).not.toHaveProperty("devcontainer");
         await expect(
-          readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
-        ).resolves.toContain("managed-by: opencode-active-devcontainer");
+          readFile(path.join(config, "command", "vs-devcontainer.md"), "utf8"),
+        ).resolves.toContain("managed-by: opencode-vscode-devcontainer");
       } finally {
         if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR;
         else process.env.OPENCODE_CONFIG_DIR = previous;

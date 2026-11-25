@@ -13,7 +13,7 @@ export async function registerV2(context, router, controller, project) {
     const shellRegistration = await context.shell.hook("create.before", (event) => routeV2Shell(router, project, event));
     const commandRegistration = await context.command.transform((editor) => {
         editor.add({
-            name: "devcontainer",
+            name: "vs-devcontainer",
             description: "Manage routing to the active VS Code devcontainer",
             execute: async ({ sessionID, prompt }) => {
                 const result = await controller.execute(prompt.text);

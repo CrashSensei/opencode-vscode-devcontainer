@@ -37,7 +37,7 @@ describe("parseOperation", () => {
 
   it("rejects unsupported operations with usage", () => {
     expect(() => parseOperation("restart")).toThrow(
-      "Usage: /devcontainer on|off|status",
+      "Usage: /vs-devcontainer on|off|status",
     );
   });
 });

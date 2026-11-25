@@ -20,7 +20,7 @@ export function parseOperation(value: string | undefined): Operation {
   if (operation === "on" || operation === "off" || operation === "status") {
     return operation;
   }
-  throw new Error("Usage: /devcontainer on|off|status");
+  throw new Error("Usage: /vs-devcontainer on|off|status");
 }
 
 export class Controller {

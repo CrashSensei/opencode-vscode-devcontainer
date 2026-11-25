@@ -1,5 +1,7 @@
 # Active Devcontainer Routing Design
 
+> **Historical naming:** `2026-11-25-vscode-devcontainer-naming-design.md` supersedes the public package, plugin, command, tool, command-file, and state-directory identifiers used in this original design.
+
 ## Summary
 
 Build a Git-installable OpenCode server plugin that keeps OpenCode on the host while routing shell execution into the VS Code devcontainer already running for the current project. Host-side OpenCode retains its existing authentication, configuration, session history, and file access. The plugin never creates or manages containers.

@@ -1,4 +1,4 @@
-# opencode-active-devcontainer
+# opencode-vscode-devcontainer
 
 Run OpenCode on the host while routing shell commands into the VS Code devcontainer already running for the same project. OpenCode authentication, configuration, session history, and file tools remain on the host.
 
@@ -36,7 +36,7 @@ V1 configuration:
 }
 ```
 
-On the first V1 process after Git auto-install, the `devcontainer` custom tool is available immediately, but V1 has already discovered slash commands before the plugin can install its managed command shim. During that run, ask OpenCode to use the `devcontainer` tool with action `on`, `status`, or `off`. If managed shim installation succeeds, restart OpenCode once to make `/devcontainer` available. A collision, permission error, or symlink at the command path is reported to stderr without disabling the immediate custom tool or routing hooks. V2 registers `/devcontainer` immediately and does not require this restart.
+On the first V1 process after Git auto-install, the `vs_devcontainer` custom tool is available immediately, but V1 has already discovered slash commands before the plugin can install its managed command shim. During that run, ask OpenCode to use the `vs_devcontainer` tool with action `on`, `status`, or `off`. If managed shim installation succeeds, restart OpenCode once to make `/vs-devcontainer` available. A collision, permission error, or symlink at the command path is reported to stderr without disabling the immediate custom tool or routing hooks. V2 registers `/vs-devcontainer` immediately and does not require this restart.
 
 Replace `ACCOUNT/REPOSITORY` with this repository's GitHub location. Git branches, tags, commit hashes, HTTPS URLs, and SSH URLs use OpenCode's standard Git package syntax.
 
@@ -49,9 +49,9 @@ Open the project in a VS Code devcontainer. In a host terminal, change to the sa
 For V1's first process after installation, use the immediate custom tool alternative described above. After a successful managed shim installation, restart once before using these slash commands:
 
 ```text
-/devcontainer on
-/devcontainer status
-/devcontainer off
+/vs-devcontainer on
+/vs-devcontainer status
+/vs-devcontainer off
 ```
 
 Activation is persisted per canonical project path and shared between supported V1 and V2 installations. Container IDs and path mappings are rediscovered for every command, so rebuilding the VS Code container does not require reactivation.
@@ -74,7 +74,7 @@ The plugin first matches the canonical project path exactly against `devcontaine
 - `Multiple running Dev Containers match`: stop the duplicate project container; the plugin intentionally refuses to guess.
 - `Working directory ... outside the routed project`: disable routing or run the command from within the project.
 
-Failures detected before the wrapper starts include `/devcontainer status` and `/devcontainer off` guidance. Once `devcontainer exec` launches, the plugin cannot reliably distinguish an infrastructure failure from an ordinary nonzero inner command, so it preserves output and exit status without adding potentially misleading diagnostics.
+Failures detected before the wrapper starts include `/vs-devcontainer status` and `/vs-devcontainer off` guidance. Once `devcontainer exec` launches, the plugin cannot reliably distinguish an infrastructure failure from an ordinary nonzero inner command, so it preserves output and exit status without adding potentially misleading diagnostics.
 
 ## Development
 

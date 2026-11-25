@@ -251,7 +251,7 @@ describe("Router", () => {
     await expect(
       router.wrap("/host/project", "/host/project", "touch host-file"),
     ).rejects.toThrow(
-      /Cannot route shell command for \/host\/project: no matching container.*\/devcontainer status.*\/devcontainer off/s,
+      /Cannot route shell command for \/host\/project: no matching container.*\/vs-devcontainer status.*\/vs-devcontainer off/s,
     );
     expect(ran).toBe(false);
   });

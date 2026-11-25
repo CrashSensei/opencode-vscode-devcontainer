@@ -58,7 +58,7 @@ import { canonicalPath, defaultStateFile, StateStore } from "../src/state.js";
 const temporaryDirectories: string[] = [];
 
 async function temporaryDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "active-devcontainer-state-"));
+  const directory = await mkdtemp(join(tmpdir(), "vscode-devcontainer-state-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -74,23 +74,36 @@ afterEach(async () => {
 describe("defaultStateFile", () => {
   it("uses XDG_STATE_HOME on every platform", () => {
     expect(defaultStateFile("linux", "/home/alice", "/state")).toBe(
-      "/state/opencode/active-devcontainer/state.json",
+      "/state/opencode/vscode-devcontainer/state.json",
     );
     expect(defaultStateFile("darwin", "/Users/alice", "/state")).toBe(
-      "/state/opencode/active-devcontainer/state.json",
+      "/state/opencode/vscode-devcontainer/state.json",
     );
   });
 
   it("uses the Linux home fallback", () => {
     expect(defaultStateFile("linux", "/home/alice", undefined)).toBe(
-      "/home/alice/.local/state/opencode/active-devcontainer/state.json",
+      "/home/alice/.local/state/opencode/vscode-devcontainer/state.json",
     );
   });
 
   it("uses the macOS home fallback", () => {
     expect(defaultStateFile("darwin", "/Users/alice", undefined)).toBe(
-      "/Users/alice/Library/Application Support/opencode/active-devcontainer/state.json",
+      "/Users/alice/Library/Application Support/opencode/vscode-devcontainer/state.json",
     );
+  });
+
+  it("does not inherit activation from the unreleased legacy state path", async () => {
+    const root = await temporaryDirectory();
+    const legacy = join(root, "opencode", "active-devcontainer", "state.json");
+    await mkdir(join(root, "opencode", "active-devcontainer"), { recursive: true });
+    await writeFile(
+      legacy,
+      JSON.stringify({ version: 1, projects: { "/project": true } }),
+    );
+
+    const store = new StateStore(defaultStateFile("linux", "/home/alice", root));
+    await expect(store.isEnabled("/project")).resolves.toBe(false);
   });
 });
 
