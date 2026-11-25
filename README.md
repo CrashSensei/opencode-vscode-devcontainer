@@ -82,8 +82,8 @@ Failures detected before the wrapper starts include `/devcontainer status` and `
 npm ci
 npm run check
 npm run pack:check
-npm exec --yes --package=opencode-ai@1.18.29 -- env RUN_V1_ACCEPTANCE=1 npm run test:v1-acceptance
+RUN_V1_ACCEPTANCE=1 npm run test:v1-acceptance
 npm exec --yes --package=@devcontainers/cli@0.91.0 -- env RUN_DOCKER_INTEGRATION=1 npm run test:integration
 ```
 
-The V1 acceptance command uses the supported local fixture: a standard npm installation from a local Git repository followed by configuration of that preinstalled package. It does not claim that V1's defective on-demand `git+file://` installer works. A remote `github:ACCOUNT/REPOSITORY` smoke remains a release-time check.
+The V1 acceptance command installs and invokes OpenCode 1.18.29 from its isolated fixture prefix. It uses the supported plugin fixture: a standard npm installation from a local Git repository followed by configuration of that preinstalled package. It does not claim that V1's defective on-demand `git+file://` installer works. A remote `github:ACCOUNT/REPOSITORY` smoke remains a release-time check.
