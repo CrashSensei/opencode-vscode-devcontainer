@@ -114,17 +114,11 @@ export class Router {
       );
     }
     const probe = assertSuccess(result, probeDescription);
-    const lineEndingLength = probe.stdout.endsWith("\r\n")
-      ? 2
-      : probe.stdout.endsWith("\n")
-        ? 1
-        : 0;
-    const probedRoot = lineEndingLength
-      ? probe.stdout.slice(0, -lineEndingLength)
-      : probe.stdout;
-    if (lineEndingLength === 0 || probedRoot.includes("\n")) {
+    const hasTrailingLf = probe.stdout.endsWith("\n");
+    const probedRoot = hasTrailingLf ? probe.stdout.slice(0, -1) : probe.stdout;
+    if (!hasTrailingLf || probedRoot.includes("\n")) {
       throw new Error(
-        `${probeDescription} must return exactly one trailing line ending`,
+        `${probeDescription} must return exactly one trailing LF`,
       );
     }
     if (!posix.isAbsolute(probedRoot)) {

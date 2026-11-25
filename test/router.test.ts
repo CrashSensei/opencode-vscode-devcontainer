@@ -343,7 +343,8 @@ describe("Router", () => {
 
   it.each([
     ["/workspace/trailing space \n", "/workspace/trailing space "],
-    ["/workspace/trailing-tab\t\r\n", "/workspace/trailing-tab\t"],
+    ["/workspace/trailing-tab\t\n", "/workspace/trailing-tab\t"],
+    ["/workspace/trailing-cr\r\n", "/workspace/trailing-cr\r"],
   ])("preserves path whitespace before the pwd line ending", async (stdout, expected) => {
     const router = new Router({
       state: { isEnabled: async () => true },
@@ -361,7 +362,7 @@ describe("Router", () => {
   });
 
   it.each(["/workspace\nextra output\n", "/workspace"])(
-    "rejects pwd output without exactly one trailing line ending: %j",
+    "rejects pwd output without exactly one trailing LF: %j",
     async (stdout) => {
       const router = new Router({
         state: { isEnabled: async () => true },
@@ -374,7 +375,7 @@ describe("Router", () => {
       });
 
       await expect(router.resolve("/host/project")).rejects.toThrow(
-        /exactly one trailing line ending/i,
+        /exactly one trailing LF/i,
       );
     },
   );
