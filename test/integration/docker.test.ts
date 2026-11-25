@@ -9,12 +9,20 @@ import { Router } from "../../src/router.js";
 
 const integration = process.env.RUN_DOCKER_INTEGRATION === "1";
 const suite = integration ? describe : describe.skip;
-const timeout = 120_000;
+const processTimeout = 30_000;
+const testTimeout = 90_000;
+const cleanupTimeout = 120_000;
 
 let project = "";
 let config = "";
 let nested = "";
-const containers = new Set<string>();
+let containerSequence = 0;
+const containerNames = new Set<string>();
+
+interface TestContainer {
+  id: string;
+  name: string;
+}
 
 suite("Docker routing integration", () => {
   beforeAll(async () => {
@@ -38,11 +46,11 @@ suite("Docker routing integration", () => {
       ].join("\n"),
       { mode: 0o755 },
     );
-  }, timeout);
+  }, testTimeout);
 
   afterEach(async () => {
     await cleanupContainers();
-  }, timeout);
+  }, cleanupTimeout);
 
   afterAll(async () => {
     try {
@@ -50,39 +58,39 @@ suite("Docker routing integration", () => {
     } finally {
       if (project) await rm(project, { recursive: true, force: true });
     }
-  }, timeout);
+  }, cleanupTimeout);
 
   it("discovers the full ID and executes a mounted fixture from a nested cwd", async () => {
     const container = await startContainer();
-    expect(container).toMatch(/^[0-9a-f]{64}$/);
+    expect(container.id).toMatch(/^[0-9a-f]{64}$/);
     const router = enabledRouter();
 
     const wrapped = await router.wrap(project, nested, "./fixture.sh");
 
-    expect(wrapped).toContain(`devcontainer exec --container-id '${container}'`);
+    expect(wrapped).toContain(`devcontainer exec --container-id '${container.id}'`);
     const executed = await runProcess("/bin/sh", ["-lc", wrapped!], {
-      timeoutMs: timeout,
+      timeoutMs: processTimeout,
     });
     expect(executed.code).toBe(23);
     expect(executed.stdout).toBe("fixture:/workspace/project/packages/fixture:0\n");
     expect(executed.stderr).toContain("fixture-stderr\n");
-  }, timeout);
+  }, testTimeout);
 
   it("fails closed after the selected container stops", async () => {
     const container = await startContainer();
     const router = enabledRouter();
     const marker = path.join(project, "host-side-effect");
     await expect(router.wrap(project, project, "true")).resolves.toContain(
-      `--container-id '${container}'`,
+      `--container-id '${container.id}'`,
     );
 
-    await stopContainer(container);
+    await stopContainer(container.name);
 
     await expect(
       router.wrap(project, project, `touch ${JSON.stringify(marker)}`),
     ).rejects.toThrow("No running Dev Container matches");
     await expect(access(marker)).rejects.toMatchObject({ code: "ENOENT" });
-  }, timeout);
+  }, testTimeout);
 
   it("rejects two running containers with the same exact project label", async () => {
     const first = await startContainer();
@@ -96,16 +104,18 @@ suite("Docker routing integration", () => {
       );
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain("Ambiguous exact label matches");
-    expect((failure as Error).message).toContain(first);
-    expect((failure as Error).message).toContain(second);
-  }, timeout);
+    expect((failure as Error).message).toContain(first.id);
+    expect((failure as Error).message).toContain(second.id);
+  }, testTimeout);
 });
 
 function enabledRouter(): Router {
   return new Router({ state: { isEnabled: async () => true } });
 }
 
-async function startContainer(): Promise<string> {
+async function startContainer(): Promise<TestContainer> {
+  const name = `ocdc-integration-${process.pid}-${++containerSequence}`;
+  containerNames.add(name);
   const result = assertSuccess(
     await runProcess(
       "docker",
@@ -113,6 +123,8 @@ async function startContainer(): Promise<string> {
         "run",
         "--detach",
         "--rm",
+        "--name",
+        name,
         "--label",
         `devcontainer.local_folder=${project}`,
         "--label",
@@ -125,31 +137,30 @@ async function startContainer(): Promise<string> {
         "sleep",
         "300",
       ],
-      { timeoutMs: timeout },
+      { timeoutMs: processTimeout },
     ),
     "Docker integration container startup",
   );
   const id = result.stdout.trim();
   if (!id) throw new Error("Docker did not return a container ID");
-  containers.add(id);
-  return id;
+  return { id, name };
 }
 
-async function stopContainer(id: string): Promise<void> {
-  const result = await runProcess("docker", ["rm", "--force", id], {
-    timeoutMs: timeout,
+async function stopContainer(name: string): Promise<void> {
+  const result = await runProcess("docker", ["rm", "--force", name], {
+    timeoutMs: processTimeout,
   });
   if (result.code !== 0 && !result.stderr.includes("No such container")) {
-    assertSuccess(result, `Docker integration container cleanup for ${id}`);
+    assertSuccess(result, `Docker integration container cleanup for ${name}`);
   }
-  containers.delete(id);
+  containerNames.delete(name);
 }
 
 async function cleanupContainers(): Promise<void> {
   const failures: unknown[] = [];
-  for (const id of [...containers]) {
+  for (const name of [...containerNames]) {
     try {
-      await stopContainer(id);
+      await stopContainer(name);
     } catch (error) {
       failures.push(error);
     }
