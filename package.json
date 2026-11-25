@@ -22,7 +22,8 @@
     "test": "vitest run --exclude test/integration/**",
     "test:integration": "vitest run test/integration",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test",
+    "check:dist": "npm run build && git diff --exit-code -- dist",
+    "check": "npm run typecheck && npm test && npm run check:dist",
     "pack:check": "npm pack --dry-run",
     "prepack": "npm run build"
   },

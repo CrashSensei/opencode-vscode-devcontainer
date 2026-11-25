@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -287,6 +287,26 @@ describe("V1 command shim", () => {
       ),
     ).rejects.toThrow("Refusing to overwrite");
     await expect(readFile(destination, "utf8")).resolves.toBe("user command");
+  });
+
+  it("refuses a destination symlink without modifying its target", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-"));
+    const outside = path.join(root, "outside.md");
+    const commandDirectory = path.join(root, "config", "command");
+    const destination = path.join(commandDirectory, "devcontainer.md");
+    const original =
+      "<!-- managed-by: opencode-active-devcontainer -->\noutside target";
+    await writeFile(outside, original);
+    await mkdir(commandDirectory, { recursive: true });
+    await symlink(outside, destination);
+
+    await expect(
+      installV1Command(
+        path.join(root, "config"),
+        "<!-- managed-by: opencode-active-devcontainer -->\nreplacement",
+      ),
+    ).rejects.toThrow("symlink");
+    await expect(readFile(outside, "utf8")).resolves.toBe(original);
   });
 });
 

@@ -62,7 +62,7 @@ export default {
 }
 ```
 
-V2 invokes `setup()` and registers `shell.create.before` plus a command transform, making `/devcontainer` available immediately. V1 invokes `server()`, resolves OpenCode's host config directory locally without a client RPC, awaits the managed write of its packaged, marker-tagged `devcontainer.md` shim, and then returns a `tool.execute.before` hook plus the V1 `devcontainer` custom tool. It updates only a previously managed copy and reports rather than overwrites an unrelated command with the same name, without disabling the tool or routing hooks. V1 discovers slash commands before plugin setup, so the custom tool is available in the first process and the persisted `/devcontainer` command is available in the next process. The shim exposes the same operations by invoking the custom tool. The adapters translate version-specific contexts and hook payloads into shared discovery, state, path-mapping, and command-building modules; routing policy is not duplicated.
+V2 invokes `setup()` and registers `shell.create.before` plus a command transform, making `/devcontainer` available immediately. V1 invokes `server()`, resolves OpenCode's host config directory locally without a client RPC, awaits the managed write of its packaged, marker-tagged `devcontainer.md` shim, and then returns a `tool.execute.before` hook plus the V1 `devcontainer` custom tool. It updates only a previously managed copy and reports rather than overwrites an unrelated command, permission failure, or symlink at the same path, without disabling the tool or routing hooks and without leaving an unhandled rejection. V1 discovers slash commands before plugin setup, so the custom tool is available in the first process; if the managed write succeeds, the persisted `/devcontainer` command is available in the next process. The shim exposes the same operations by invoking the custom tool. The adapters translate version-specific contexts and hook payloads into shared discovery, state, path-mapping, and command-building modules; routing policy is not duplicated.
 
 The V1 adapter supports 1.18.29 and newer because that is the first V1 release supporting the dual object entrypoint. Older V1 releases would require a separate package version or entrypoint and are outside version-one scope.
 
@@ -197,7 +197,7 @@ The README will document:
 
 - Git repository installation through GitHub shortcuts, HTTPS, and SSH.
 - V1 `plugin` and V2 `plugins` configuration examples.
-- The V1 first-process custom tool, one-restart slash-command lifecycle, and immediate V2 command behavior.
+- The V1 first-process custom tool, conditional one-restart slash-command lifecycle after successful shim installation, and immediate V2 command behavior.
 - The V1 1.18.29 minimum and the tested V2 version.
 - Docker and Dev Containers CLI prerequisites.
 - The tested CLI version and exact-ID capability requirement.
@@ -216,6 +216,6 @@ The README will document:
 - Missing, stopped, or ambiguous containers cause a routing error and never execute the command on the host.
 - No repository configuration contains user-specific absolute paths.
 - The plugin installs from the repository root through a Git package specification.
-- On V1, the first process after Git auto-install loads without blocking and exposes the `devcontainer` custom tool while installing the managed shim; the next process recognizes `/devcontainer status`.
+- On V1, the first process after Git auto-install exposes the `devcontainer` custom tool while attempting the managed shim write; the next process recognizes `/devcontainer status` only when that write succeeds, while failures remain visible and do not disable the custom tool.
 - On V2, `/devcontainer` is registered in the first process.
 - The same installed package routes commands on OpenCode V1 1.18.29 and V2, with activation state retained when moving between them.

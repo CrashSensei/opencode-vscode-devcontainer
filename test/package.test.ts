@@ -12,6 +12,17 @@ const execute = promisify(execFile);
 const project = fileURLToPath(new URL("..", import.meta.url));
 
 describe("installed package", () => {
+  it("gates committed runtime output in the main check", async () => {
+    const manifest = JSON.parse(
+      await readFile(path.join(project, "package.json"), "utf8"),
+    ) as { scripts?: Record<string, string> };
+
+    expect(manifest.scripts?.["check:dist"]).toBe(
+      "npm run build && git diff --exit-code -- dist",
+    );
+    expect(manifest.scripts?.check).toContain("npm run check:dist");
+  });
+
   it(
     "loads V2 from local Git and exercises V1 from the preinstalled package",
     async () => {

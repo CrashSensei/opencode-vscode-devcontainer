@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tool, } from "@opencode-ai/plugin";
@@ -19,6 +19,10 @@ export async function installV1Command(configDirectory, content) {
     const destination = path.join(directory, "devcontainer.md");
     let existing;
     try {
+        const destinationStat = await lstat(destination);
+        if (destinationStat.isSymbolicLink()) {
+            throw new Error(`Refusing to overwrite symlink at OpenCode command path ${destination}`);
+        }
         existing = await readFile(destination, "utf8");
     }
     catch (error) {
