@@ -10,6 +10,7 @@ Run OpenCode on the host while routing shell commands into the VS Code devcontai
 - OpenCode V1 1.18.29 or newer, or OpenCode V2
 
 OpenCode V1 versions older than 1.18.29 are explicitly unsupported because they cannot load the dual V1/V2 package entrypoint.
+V2 compatibility is tested against the `@opencode/plugin` 2.4.1 API and its Node host fixture.
 
 ## Install From Git
 
