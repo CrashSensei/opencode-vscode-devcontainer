@@ -33,10 +33,17 @@ interface V1CommandInstallationOptions {
   report?: (error: Error) => void;
 }
 
-interface V1PathClient {
-  path: {
-    get(): Promise<{ data?: { config?: string } }>;
-  };
+export function defaultV1ConfigDirectory(
+  platform: NodeJS.Platform = process.platform,
+  home = homedir(),
+  xdgConfigHome = process.env.XDG_CONFIG_HOME,
+): string {
+  const base = xdgConfigHome
+    ? xdgConfigHome
+    : platform === "darwin"
+      ? path.join(home, "Library", "Application Support")
+      : path.join(home, ".config");
+  return path.join(base, "opencode");
 }
 
 export async function installV1Command(
@@ -66,7 +73,7 @@ export async function installV1Command(
 }
 
 export function scheduleV1CommandInstallation(
-  client: V1PathClient,
+  configDirectory: string,
   options: V1CommandInstallationOptions = {},
 ): Promise<void> {
   const schedule = options.schedule ?? ((task) => setTimeout(task, 0));
@@ -93,14 +100,6 @@ export function scheduleV1CommandInstallation(
     schedule(() => {
       void (async () => {
         try {
-          const response = await client.path.get();
-          const configDirectory = response.data?.config;
-          if (!configDirectory) {
-            throw new Error(
-              "OpenCode did not report its V1 configuration directory",
-            );
-          }
-
           const commandFile = fileURLToPath(
             new URL("../command/devcontainer.md", import.meta.url),
           );
@@ -162,7 +161,7 @@ export function createV1Hooks(
   };
 }
 
-export const setupV1: Plugin = async ({ directory, client }) => {
+export const setupV1: Plugin = async ({ directory }) => {
   const state = new StateStore(
     defaultStateFile(
       process.platform,
@@ -172,7 +171,7 @@ export const setupV1: Plugin = async ({ directory, client }) => {
   );
   const router = new Router({ state });
   const controller = new Controller(directory, { state, router });
-  void scheduleV1CommandInstallation(client);
+  void scheduleV1CommandInstallation(defaultV1ConfigDirectory());
 
   return createV1Hooks(router, controller, directory);
 };

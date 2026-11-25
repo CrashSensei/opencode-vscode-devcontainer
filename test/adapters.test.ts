@@ -8,6 +8,7 @@ import { Host } from "@opencode/plugin/host";
 import plugin from "../src/index.js";
 import {
   createV1Hooks,
+  defaultV1ConfigDirectory,
   installV1Command,
   routeV1Bash,
   scheduleV1CommandInstallation,
@@ -135,6 +136,18 @@ describe("plugin adapters", () => {
 });
 
 describe("V1 adapter", () => {
+  it("derives the OpenCode config directory without a bootstrap RPC", () => {
+    expect(defaultV1ConfigDirectory("linux", "/home/me", "/config")).toBe(
+      "/config/opencode",
+    );
+    expect(defaultV1ConfigDirectory("linux", "/home/me")).toBe(
+      "/home/me/.config/opencode",
+    );
+    expect(defaultV1ConfigDirectory("darwin", "/Users/me")).toBe(
+      "/Users/me/Library/Application Support/opencode",
+    );
+  });
+
   it.each([
     ["omitted", undefined, "/project"],
     ["empty", "", "/project"],
@@ -177,7 +190,7 @@ describe("V1 adapter", () => {
     expect(hooks.config).toBeUndefined();
   });
 
-  it("returns hooks before client.path.get can resolve", async () => {
+  it("returns hooks without calling client.path.get during bootstrap", async () => {
     const get = vi.fn(() => new Promise<never>(() => undefined));
 
     const outcome = await Promise.race([
@@ -194,33 +207,24 @@ describe("V1 adapter", () => {
     if (outcome === "blocked") throw new Error("setupV1 blocked on client RPC");
     expect(outcome["tool.execute.before"]).toBeTypeOf("function");
     expect(outcome.tool?.devcontainer).toBeDefined();
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("installs the packaged shim in a controlled background task", async () => {
     const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
-    const get = vi.fn(async () => ({
-      data: {
-        state: "/state",
-        config,
-        worktree: "/project",
-        directory: "/project",
-      },
-    }));
     let run: (() => void) | undefined;
     const report = vi.fn();
 
     const completion = scheduleV1CommandInstallation(
-      { path: { get } },
+      config,
       {
         schedule: (task) => (run = task),
         report,
       },
     );
 
-    expect(get).not.toHaveBeenCalled();
     run!();
     await completion;
-    expect(get).toHaveBeenCalledOnce();
     expect(report).not.toHaveBeenCalled();
     await expect(
       readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
@@ -240,11 +244,7 @@ describe("V1 adapter", () => {
     const report = vi.fn();
 
     const completion = scheduleV1CommandInstallation(
-      {
-        path: {
-          get: async () => ({ data: { config } }),
-        },
-      },
+      config,
       {
         schedule: (task) => (run = task),
         report,

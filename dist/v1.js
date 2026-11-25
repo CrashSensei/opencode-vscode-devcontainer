@@ -8,6 +8,14 @@ import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
+export function defaultV1ConfigDirectory(platform = process.platform, home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME) {
+    const base = xdgConfigHome
+        ? xdgConfigHome
+        : platform === "darwin"
+            ? path.join(home, "Library", "Application Support")
+            : path.join(home, ".config");
+    return path.join(base, "opencode");
+}
 export async function installV1Command(configDirectory, content) {
     const directory = path.join(configDirectory, "command");
     const destination = path.join(directory, "devcontainer.md");
@@ -26,7 +34,7 @@ export async function installV1Command(configDirectory, content) {
     await mkdir(directory, { recursive: true });
     await writeFile(destination, content, "utf8");
 }
-export function scheduleV1CommandInstallation(client, options = {}) {
+export function scheduleV1CommandInstallation(configDirectory, options = {}) {
     const schedule = options.schedule ?? ((task) => setTimeout(task, 0));
     const report = options.report ??
         ((error) => console.error("Failed to install the managed devcontainer command:", error));
@@ -45,11 +53,6 @@ export function scheduleV1CommandInstallation(client, options = {}) {
         schedule(() => {
             void (async () => {
                 try {
-                    const response = await client.path.get();
-                    const configDirectory = response.data?.config;
-                    if (!configDirectory) {
-                        throw new Error("OpenCode did not report its V1 configuration directory");
-                    }
                     const commandFile = fileURLToPath(new URL("../command/devcontainer.md", import.meta.url));
                     await installV1Command(configDirectory, await readFile(commandFile, "utf8"));
                 }
@@ -90,10 +93,10 @@ export function createV1Hooks(router, controller, project) {
         "tool.execute.before": async (input, output) => routeV1Bash(router, project, input, output),
     };
 }
-export const setupV1 = async ({ directory, client }) => {
+export const setupV1 = async ({ directory }) => {
     const state = new StateStore(defaultStateFile(process.platform, homedir(), process.env.XDG_STATE_HOME));
     const router = new Router({ state });
     const controller = new Controller(directory, { state, router });
-    void scheduleV1CommandInstallation(client);
+    void scheduleV1CommandInstallation(defaultV1ConfigDirectory());
     return createV1Hooks(router, controller, directory);
 };
