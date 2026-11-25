@@ -98,7 +98,7 @@ describe("discoverContainer", () => {
     await expect(discoverContainer(project, runner.run)).resolves.toEqual({
       id: "exact-full",
       name: "project-devcontainer",
-      configFile: "/host/project/.devcontainer/devcontainer.json",
+      configPath: "/host/project/.devcontainer/devcontainer.json",
       match: "label",
     });
     expect(runner.calls).toEqual([
@@ -129,7 +129,7 @@ describe("discoverContainer", () => {
     ]);
   });
 
-  it("omits configFile when the exact container has no config label", async () => {
+  it("omits configPath when the exact container has no config label", async () => {
     const project = resolve("/host/no-config");
     const runner = scriptedRunner([
       success("short\n"),
@@ -180,7 +180,7 @@ describe("discoverContainer", () => {
     await expect(discoverContainer(project, runner.run)).resolves.toEqual({
       id: "full",
       name: "mounted",
-      configFile: "/host/config.json",
+      configPath: "/host/config.json",
       match: "mount",
       containerProjectRoot: "/workspaces/my app",
     });

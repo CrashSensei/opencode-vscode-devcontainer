@@ -4,7 +4,7 @@ import { assertSuccess, runProcess, type Run } from "./process.js";
 import { canonicalPath } from "./state.js";
 
 const localFolderLabel = "devcontainer.local_folder";
-const configFileLabel = "devcontainer.config_file";
+const configPathLabel = "devcontainer.config_file";
 
 interface DockerContainer {
   Id: string;
@@ -21,7 +21,7 @@ interface DockerContainer {
 export interface ContainerSelection {
   id: string;
   name: string;
-  configFile?: string;
+  configPath?: string;
   match: "label" | "mount";
   containerProjectRoot?: string;
 }
@@ -32,8 +32,8 @@ export async function discoverContainer(
 ): Promise<ContainerSelection> {
   const root = await canonicalPath(project);
   const localFolderIds = await listByLabel(localFolderLabel, run);
-  const configFileIds = await listByLabel(configFileLabel, run);
-  const ids = [...new Set([...localFolderIds, ...configFileIds])];
+  const configPathIds = await listByLabel(configPathLabel, run);
+  const ids = [...new Set([...localFolderIds, ...configPathIds])];
 
   if (ids.length === 0) {
     throw noMatch(root);
@@ -65,7 +65,7 @@ export async function discoverContainer(
   const mountMatches: ContainerSelection[] = [];
   for (const container of containers) {
     const labels = container.Config?.Labels;
-    if (!labels || !(localFolderLabel in labels || configFileLabel in labels)) {
+    if (!labels || !(localFolderLabel in labels || configPathLabel in labels)) {
       continue;
     }
 
@@ -154,11 +154,11 @@ function selection(
   container: DockerContainer,
   match: ContainerSelection["match"],
 ): ContainerSelection {
-  const configFile = container.Config?.Labels?.[configFileLabel];
+  const configPath = container.Config?.Labels?.[configPathLabel];
   return {
     id: container.Id,
     name: container.Name.replace(/^\/+/, ""),
-    ...(configFile ? { configFile } : {}),
+    ...(configPath ? { configPath } : {}),
     match,
   };
 }
