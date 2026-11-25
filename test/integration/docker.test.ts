@@ -11,9 +11,9 @@ const integration = process.env.RUN_DOCKER_INTEGRATION === "1";
 const suite = integration ? describe : describe.skip;
 const processTimeout = 30_000;
 const timeoutMargin = 30_000;
-// Tests allow eight sequential processes; cleanup independently allows two, plus margin.
+// Tests allow eight sequential processes; concurrent cleanup allows one, plus margin.
 const testTimeout = 8 * processTimeout + timeoutMargin;
-const cleanupTimeout = 2 * processTimeout + timeoutMargin;
+const cleanupTimeout = processTimeout + timeoutMargin;
 
 let project = "";
 let config = "";
@@ -152,21 +152,21 @@ async function stopContainer(name: string): Promise<void> {
   const result = await runProcess("docker", ["rm", "--force", name], {
     timeoutMs: processTimeout,
   });
-  if (result.code !== 0 && !result.stderr.includes("No such container")) {
+  const missing =
+    result.code !== 0 &&
+    result.stdout === "" &&
+    result.stderr.trim() === `Error response from daemon: No such container: ${name}`;
+  if (result.code !== 0 && !missing) {
     assertSuccess(result, `Docker integration container cleanup for ${name}`);
   }
   containerNames.delete(name);
 }
 
 async function cleanupContainers(): Promise<void> {
-  const failures: unknown[] = [];
-  for (const name of [...containerNames]) {
-    try {
-      await stopContainer(name);
-    } catch (error) {
-      failures.push(error);
-    }
-  }
+  const results = await Promise.allSettled([...containerNames].map(stopContainer));
+  const failures = results
+    .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+    .map((result) => result.reason as unknown);
   if (failures.length) {
     throw new AggregateError(failures, "Could not clean up Docker integration containers");
   }
