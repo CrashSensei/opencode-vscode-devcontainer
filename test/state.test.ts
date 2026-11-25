@@ -20,12 +20,6 @@ const readBarrier = vi.hoisted(() => ({
   released: undefined as Promise<void> | undefined,
   stateFile: undefined as string | undefined,
 }));
-const replacementRace = vi.hoisted(() => ({
-  cleanupComplete: undefined as (() => void) | undefined,
-  injected: false,
-  lockFile: undefined as string | undefined,
-  replacementToken: "replacement-token",
-}));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -38,7 +32,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     if (String(args[0]) === readBarrier.stateFile) {
       readBarrier.arrivals += 1;
       try {
-        await actual.stat(`${readBarrier.stateFile}.lock`);
+        const lockStat = await actual.stat(`${readBarrier.stateFile}.lock`);
+        if (!lockStat.isDirectory()) {
+          throw new Error("Expected proper-lockfile lock directory");
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
           throw error;
@@ -52,49 +49,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
     return result;
   }) as typeof actual.readFile;
-  const synchronizedRename = (async (...args: unknown[]) => {
-    const [source, destination] = args.map(String);
-    if (
-      source === replacementRace.lockFile &&
-      destination.includes(`${replacementRace.lockFile}.stale-`) &&
-      !replacementRace.injected
-    ) {
-      replacementRace.injected = true;
-      await actual.rm(source, { recursive: true, force: true });
-      await actual.writeFile(
-        source,
-        JSON.stringify({
-          pid: process.pid,
-          token: replacementRace.replacementToken,
-        }),
-        { mode: 0o600 },
-      );
-    }
-    return actual.rename(
-      args[0] as Parameters<typeof actual.rename>[0],
-      args[1] as Parameters<typeof actual.rename>[1],
-    );
-  }) as typeof actual.rename;
-  const synchronizedRm = (async (...args: unknown[]) => {
-    const remove = actual.rm as unknown as (
-      ...removeArgs: unknown[]
-    ) => Promise<void>;
-    const result = await remove(...args);
-    if (
-      replacementRace.injected &&
-      String(args[0]).includes(`${replacementRace.lockFile}.stale-`)
-    ) {
-      replacementRace.cleanupComplete?.();
-    }
-    return result;
-  }) as typeof actual.rm;
 
-  return {
-    ...actual,
-    readFile: synchronizedReadFile,
-    rename: synchronizedRename,
-    rm: synchronizedRm,
-  };
+  return { ...actual, readFile: synchronizedReadFile };
 });
 
 import { canonicalPath, defaultStateFile, StateStore } from "../src/state.js";
@@ -240,62 +196,15 @@ describe("StateStore", () => {
     });
   });
 
-  it("does not delete a replacement lock during stale cleanup", async () => {
-    const root = await temporaryDirectory();
-    const stateFile = join(root, "state.json");
-    const lockFile = `${stateFile}.lock`;
-    await writeFile(lockFile, "incomplete", { mode: 0o600 });
-    await utimes(lockFile, new Date(0), new Date(0));
-    replacementRace.injected = false;
-    replacementRace.lockFile = lockFile;
-    const cleanupCompleted = new Promise<void>((resolve) => {
-      replacementRace.cleanupComplete = resolve;
-    });
-    const update = new StateStore(stateFile).setEnabled(
-      join(root, "project"),
-      true,
-    );
-
-    try {
-      await cleanupCompleted;
-      expect(JSON.parse(await readFile(lockFile, "utf8"))).toMatchObject({
-        token: replacementRace.replacementToken,
-      });
-    } finally {
-      replacementRace.lockFile = undefined;
-      await rm(lockFile, { recursive: true, force: true });
-      await update;
-    }
-  });
-
-  it("reclaims an expired lock even when its PID appears live", async () => {
+  it("recovers a stale proper-lockfile lock directory", async () => {
     const root = await temporaryDirectory();
     const stateFile = join(root, "state.json");
     const lockDirectory = `${stateFile}.lock`;
     await mkdir(lockDirectory, { mode: 0o700 });
-    await writeFile(
-      join(lockDirectory, "owner.json"),
-      JSON.stringify({ pid: process.pid, token: "expired-token" }),
-    );
     await utimes(lockDirectory, new Date(0), new Date(0));
-    let pidWasConsulted = false;
-    const originalKill = process.kill.bind(process);
-    const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      if (pid === process.pid && signal === 0) {
-        pidWasConsulted = true;
-        void rm(lockDirectory, { recursive: true, force: true });
-        return true;
-      }
-      return originalKill(pid, signal);
-    });
 
-    try {
-      await new StateStore(stateFile).setEnabled(join(root, "project"), true);
-    } finally {
-      kill.mockRestore();
-    }
+    await new StateStore(stateFile).setEnabled(join(root, "project"), true);
 
-    expect(pidWasConsulted).toBe(false);
     await expect(stat(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
