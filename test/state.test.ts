@@ -6,12 +6,49 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const readBarrier = vi.hoisted(() => ({
+  arrivals: 0,
+  release: undefined as (() => void) | undefined,
+  released: undefined as Promise<void> | undefined,
+  stateFile: undefined as string | undefined,
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const synchronizedReadFile = (async (...args: unknown[]) => {
+    const read = actual.readFile as unknown as (
+      ...readArgs: unknown[]
+    ) => Promise<unknown>;
+    const result = await read(...args);
+
+    if (String(args[0]) === readBarrier.stateFile) {
+      readBarrier.arrivals += 1;
+      try {
+        await actual.stat(`${readBarrier.stateFile}.lock`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        }
+        if (readBarrier.arrivals === 2) {
+          readBarrier.release?.();
+        }
+        await readBarrier.released;
+      }
+    }
+
+    return result;
+  }) as typeof actual.readFile;
+
+  return { ...actual, readFile: synchronizedReadFile };
+});
 
 import { canonicalPath, defaultStateFile, StateStore } from "../src/state.js";
 
@@ -128,6 +165,47 @@ describe("StateStore", () => {
     });
   });
 
+  it("preserves concurrent updates from separate store instances", async () => {
+    const root = await temporaryDirectory();
+    const stateFile = join(root, "state.json");
+    const firstProject = join(root, "first");
+    const secondProject = join(root, "second");
+    await writeFile(stateFile, JSON.stringify({ version: 1, projects: {} }));
+    readBarrier.arrivals = 0;
+    readBarrier.stateFile = stateFile;
+    readBarrier.released = new Promise((resolve) => {
+      readBarrier.release = resolve;
+    });
+
+    try {
+      await Promise.all([
+        new StateStore(stateFile).setEnabled(firstProject, true),
+        new StateStore(stateFile).setEnabled(secondProject, true),
+      ]);
+    } finally {
+      readBarrier.release?.();
+      readBarrier.stateFile = undefined;
+    }
+
+    expect(JSON.parse(await readFile(stateFile, "utf8"))).toEqual({
+      version: 1,
+      projects: { [firstProject]: true, [secondProject]: true },
+    });
+  });
+
+  it("recovers an abandoned malformed lock", async () => {
+    const root = await temporaryDirectory();
+    const stateFile = join(root, "state.json");
+    const lockDirectory = `${stateFile}.lock`;
+    await mkdir(lockDirectory, { mode: 0o700 });
+    await writeFile(join(lockDirectory, "owner.json"), "incomplete");
+    await utimes(lockDirectory, new Date(0), new Date(0));
+
+    await new StateStore(stateFile).setEnabled(join(root, "project"), true);
+
+    await expect(stat(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("creates private directories and a mode 0600 state file", async () => {
     const root = await temporaryDirectory();
     const stateDirectory = join(root, "private", "nested");
@@ -177,5 +255,8 @@ describe("StateStore", () => {
       `Cannot read active devcontainer state at ${stateFile}`,
     );
     await expect(readFile(stateFile, "utf8")).resolves.toBe(contents);
+    await expect(stat(`${stateFile}.lock`)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 });
