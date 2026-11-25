@@ -10,6 +10,7 @@ import {
   createV1Hooks,
   installV1Command,
   routeV1Bash,
+  scheduleV1CommandInstallation,
   setupV1,
 } from "../src/v1.js";
 import {
@@ -163,7 +164,26 @@ describe("V1 adapter", () => {
     expect(execute).toHaveBeenCalledWith(undefined);
   });
 
-  it("resolves the config directory through client.path.get and installs the packaged shim", async () => {
+  it("returns hooks before client.path.get can resolve", async () => {
+    const get = vi.fn(() => new Promise<never>(() => undefined));
+
+    const outcome = await Promise.race([
+      setupV1({
+        directory: "/project",
+        client: { path: { get } },
+      } as never),
+      new Promise<"blocked">((resolve) =>
+        setImmediate(() => resolve("blocked")),
+      ),
+    ]);
+
+    expect(outcome).not.toBe("blocked");
+    if (outcome === "blocked") throw new Error("setupV1 blocked on client RPC");
+    expect(outcome["tool.execute.before"]).toBeTypeOf("function");
+    expect(outcome.tool?.devcontainer).toBeDefined();
+  });
+
+  it("installs the packaged shim in a controlled background task", async () => {
     const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
     const get = vi.fn(async () => ({
       data: {
@@ -173,20 +193,58 @@ describe("V1 adapter", () => {
         directory: "/project",
       },
     }));
+    let run: (() => void) | undefined;
+    const report = vi.fn();
 
-    const hooks = await setupV1({
-      directory: "/project",
-      client: { path: { get } },
-    } as never);
+    const completion = scheduleV1CommandInstallation(
+      { path: { get } },
+      {
+        schedule: (task) => (run = task),
+        report,
+      },
+    );
 
+    expect(get).not.toHaveBeenCalled();
+    run!();
+    await completion;
     expect(get).toHaveBeenCalledOnce();
-    expect(hooks["tool.execute.before"]).toBeTypeOf("function");
-    expect(hooks.tool?.devcontainer).toBeDefined();
+    expect(report).not.toHaveBeenCalled();
     await expect(
       readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
     ).resolves.toMatch(
       /^---\ndescription: .+\n---\n<!-- managed-by: opencode-active-devcontainer -->/,
     );
+  });
+
+  it("reports a background command collision without rejecting", async () => {
+    const config = await mkdtemp(path.join(tmpdir(), "ocdc-v1-config-"));
+    const destination = path.join(config, "command", "devcontainer.md");
+    await import("node:fs/promises").then((fs) =>
+      fs.mkdir(path.dirname(destination), { recursive: true }),
+    );
+    await writeFile(destination, "user command");
+    let run: (() => void) | undefined;
+    const report = vi.fn();
+
+    const completion = scheduleV1CommandInstallation(
+      {
+        path: {
+          get: async () => ({ data: { config } }),
+        },
+      },
+      {
+        schedule: (task) => (run = task),
+        report,
+      },
+    );
+
+    run!();
+    await expect(completion).resolves.toBeUndefined();
+    expect(report).toHaveBeenCalledOnce();
+    expect(report.mock.calls[0]?.[0]).toMatchObject({
+      message: expect.stringContaining("Refusing to overwrite"),
+    });
+    await expect(readFile(destination, "utf8")).resolves.toBe("user command");
   });
 });
 

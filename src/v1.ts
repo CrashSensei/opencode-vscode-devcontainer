@@ -27,6 +27,17 @@ interface ControllerLike {
   execute(input?: string): Promise<string>;
 }
 
+interface V1CommandInstallationOptions {
+  schedule?: (task: () => void) => void;
+  report?: (error: Error) => void;
+}
+
+interface V1PathClient {
+  path: {
+    get(): Promise<{ data?: { config?: string } }>;
+  };
+}
+
 export async function installV1Command(
   configDirectory: string,
   content: string,
@@ -51,6 +62,64 @@ export async function installV1Command(
 
   await mkdir(directory, { recursive: true });
   await writeFile(destination, content, "utf8");
+}
+
+export function scheduleV1CommandInstallation(
+  client: V1PathClient,
+  options: V1CommandInstallationOptions = {},
+): Promise<void> {
+  const schedule = options.schedule ?? ((task) => setTimeout(task, 0));
+  const report =
+    options.report ??
+    ((error: Error) =>
+      console.error("Failed to install the managed devcontainer command:", error));
+  let complete!: () => void;
+  const completion = new Promise<void>((resolve) => (complete = resolve));
+
+  const reportSafely = (error: unknown) => {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    try {
+      report(failure);
+    } catch (reportingError) {
+      console.error(
+        "Failed to report managed devcontainer command installation error:",
+        reportingError,
+      );
+    }
+  };
+
+  try {
+    schedule(() => {
+      void (async () => {
+        try {
+          const response = await client.path.get();
+          const configDirectory = response.data?.config;
+          if (!configDirectory) {
+            throw new Error(
+              "OpenCode did not report its V1 configuration directory",
+            );
+          }
+
+          const commandFile = fileURLToPath(
+            new URL("../command/devcontainer.md", import.meta.url),
+          );
+          await installV1Command(
+            configDirectory,
+            await readFile(commandFile, "utf8"),
+          );
+        } catch (error) {
+          reportSafely(error);
+        } finally {
+          complete();
+        }
+      })();
+    });
+  } catch (error) {
+    reportSafely(error);
+    complete();
+  }
+
+  return completion;
 }
 
 export async function routeV1Bash(
@@ -103,20 +172,7 @@ export const setupV1: Plugin = async ({ directory, client }) => {
   );
   const router = new Router({ state });
   const controller = new Controller(directory, { state, router });
-  const response = await client.path.get();
-  const configDirectory = response.data?.config;
-
-  if (!configDirectory) {
-    throw new Error("OpenCode did not report its V1 configuration directory");
-  }
-
-  const commandFile = fileURLToPath(
-    new URL("../command/devcontainer.md", import.meta.url),
-  );
-  await installV1Command(
-    configDirectory,
-    await readFile(commandFile, "utf8"),
-  );
+  void scheduleV1CommandInstallation(client);
 
   return createV1Hooks(router, controller, directory);
 };
