@@ -36,17 +36,23 @@ export class Router {
         if (!(await this.dependencies.state.isEnabled(project))) {
             return undefined;
         }
-        const [root, canonicalCwd] = await Promise.all([
-            canonicalPath(project),
-            canonicalPath(cwd),
-        ]);
-        const { selection, containerRoot, configPath } = await this.resolve(root);
-        const containerCwd = mapContainerCwd(root, canonicalCwd, containerRoot);
-        const innerCommand = `cd ${shellQuote(containerCwd)} && ${command}`;
-        const configArgument = configPath
-            ? ` --config ${shellQuote(configPath)}`
-            : "";
-        return `devcontainer exec --container-id ${shellQuote(selection.id)}${configArgument} /bin/sh -lc ${shellQuote(innerCommand)}`;
+        try {
+            const [root, canonicalCwd] = await Promise.all([
+                canonicalPath(project),
+                canonicalPath(cwd),
+            ]);
+            const { selection, containerRoot, configPath } = await this.resolve(root);
+            const containerCwd = mapContainerCwd(root, canonicalCwd, containerRoot);
+            const innerCommand = `cd ${shellQuote(containerCwd)} && ${command}`;
+            const configArgument = configPath
+                ? ` --config ${shellQuote(configPath)}`
+                : "";
+            return `devcontainer exec --container-id ${shellQuote(selection.id)}${configArgument} /bin/sh -lc ${shellQuote(innerCommand)}`;
+        }
+        catch (cause) {
+            const detail = cause instanceof Error ? cause.message : String(cause);
+            throw new Error(`Cannot route shell command for ${project}: ${detail}. Run /devcontainer status for details or /devcontainer off to disable routing.`, { cause });
+        }
     }
     async resolve(project) {
         const root = await canonicalPath(project);

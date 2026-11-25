@@ -65,7 +65,7 @@ Activation is persisted per canonical project path and shared between supported 
 
 ## Container Selection
 
-The plugin first matches the canonical project path exactly against `devcontainer.local_folder`. If no exact label matches, it considers only Dev Container-labeled running containers with a bind mount containing the project. No match or multiple matches is an error; the plugin never guesses among ambiguous candidates.
+The plugin first matches the canonical project path exactly against `devcontainer.local_folder`. If no exact label matches, it considers only running containers with `devcontainer.local_folder`, `devcontainer.config_file`, or valid standard `devcontainer.metadata` identity and a bind mount containing the project. No match or multiple matches is an error; the plugin never guesses among ambiguous candidates.
 
 ## Troubleshooting
 
@@ -74,11 +74,16 @@ The plugin first matches the canonical project path exactly against `devcontaine
 - `Multiple running Dev Containers match`: stop the duplicate project container; the plugin intentionally refuses to guess.
 - `Working directory ... outside the routed project`: disable routing or run the command from within the project.
 
+Failures detected before the wrapper starts include `/devcontainer status` and `/devcontainer off` guidance. Once `devcontainer exec` launches, the plugin cannot reliably distinguish an infrastructure failure from an ordinary nonzero inner command, so it preserves output and exit status without adding potentially misleading diagnostics.
+
 ## Development
 
 ```sh
 npm ci
 npm run check
 npm run pack:check
-RUN_DOCKER_INTEGRATION=1 npm run test:integration
+npm exec --yes --package=opencode-ai@1.18.29 -- env RUN_V1_ACCEPTANCE=1 npm run test:v1-acceptance
+npm exec --yes --package=@devcontainers/cli@0.91.0 -- env RUN_DOCKER_INTEGRATION=1 npm run test:integration
 ```
+
+The V1 acceptance command uses the supported local fixture: a standard npm installation from a local Git repository followed by configuration of that preinstalled package. It does not claim that V1's defective on-demand `git+file://` installer works. A remote `github:ACCOUNT/REPOSITORY` smoke remains a release-time check.

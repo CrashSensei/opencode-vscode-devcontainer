@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -42,6 +43,7 @@ export function defaultV1ConfigDirectory(
 export async function installV1Command(
   configDirectory: string,
   content: string,
+  beforeRename?: () => Promise<void>,
 ): Promise<void> {
   const directory = path.join(configDirectory, "command");
   const destination = path.join(directory, "devcontainer.md");
@@ -68,7 +70,19 @@ export async function installV1Command(
   }
 
   await mkdir(directory, { recursive: true });
-  await writeFile(destination, content, "utf8");
+  const temporary = path.join(directory, `.devcontainer.md.${randomUUID()}.tmp`);
+  let handle;
+  try {
+    handle = await open(temporary, "wx", 0o600);
+    await handle.writeFile(content, "utf8");
+    await handle.close();
+    handle = undefined;
+    await beforeRename?.();
+    await rename(temporary, destination);
+  } finally {
+    await handle?.close();
+    await rm(temporary, { force: true });
+  }
 }
 
 async function installPackagedV1Command(

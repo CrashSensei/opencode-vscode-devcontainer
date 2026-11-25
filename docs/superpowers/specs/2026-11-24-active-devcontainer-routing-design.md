@@ -84,7 +84,7 @@ Discovery performs these steps:
 4. If the fallback has exactly one match, select it.
 5. Return a descriptive no-match or ambiguity error for every other result.
 
-Only running containers with Dev Container identity metadata are eligible. An unrelated container is not eligible merely because it has a broad host mount. Exact label matches take precedence over mount fallback, but multiple exact matches remain an error rather than choosing the first result. Discovery also captures the optional `devcontainer.config_file` label so execution can load the same local configuration used to create the container.
+Only running containers with `devcontainer.local_folder`, `devcontainer.config_file`, or a valid standard `devcontainer.metadata` label are eligible. A malformed metadata value does not grant identity, and an unrelated container is not eligible merely because it has a broad host mount. Exact label matches take precedence over mount fallback, but multiple exact matches remain an error rather than choosing the first result. Discovery also captures the optional `devcontainer.config_file` label so execution can load the same local configuration used to create the container.
 
 Every shell execution runs discovery again. This ensures a newly rebuilt container is selected without changing plugin state. Docker inspection can be cached only within one execution attempt; no cross-command container identity cache is required for version one.
 
@@ -140,7 +140,7 @@ When routing is enabled, all routing failures prevent command execution. Errors 
 - The container lacks `/bin/sh` or rejects the command.
 - The Dev Containers CLI fails before starting or communicating with the inner command.
 
-An inner command that runs and returns nonzero is a normal command failure; its output and exit status pass through unchanged. Infrastructure failures add concise routing context and suggest `/devcontainer status` or `/devcontainer off`. The plugin never retries a command in another container or on the host because doing so could duplicate side effects.
+An inner command that runs and returns nonzero is a normal command failure; its output and exit status pass through unchanged. Infrastructure failures detected before wrapper launch add concise routing context and suggest `/devcontainer status` or `/devcontainer off`. After wrapper launch, the plugin cannot reliably distinguish a Dev Containers CLI infrastructure failure from an ordinary inner-command nonzero exit, so it adds no diagnostic that could misclassify the command and preserves the original output and status. The plugin never retries a command in another container or on the host because doing so could duplicate side effects.
 
 ## Security
 
@@ -187,9 +187,9 @@ Docker integration tests create disposable, labeled containers with temporary bi
 - Ambiguity handling with two eligible containers.
 - Failure after the selected container stops.
 
-Tests that require Docker or the Dev Containers CLI are separately marked so unit tests remain runnable without either dependency. A manual acceptance test opens a project in a VS Code devcontainer, enables routing from host OpenCode, verifies the remote user and toolchain, rebuilds the container, and verifies that the next command uses the replacement container.
+Tests that require Docker or the Dev Containers CLI are separately marked so unit tests remain runnable without either dependency. The Docker acceptance fixture verifies standard metadata-only fallback, a created non-root `remoteUser`, `remoteEnv`, `userEnvProbe`-derived environment, original nonzero output/status, and replacement-container rediscovery without reactivation.
 
-Package acceptance tests install the plugin from a local Git repository for V2 and load the installed JavaScript through the supported V2 Node Host. OpenCode V1 1.18.29's on-demand `git+file://` installer is defective and unsupported for this acceptance path: V1 validation first performs a standard npm Git installation, then configures the resulting preinstalled package directory by file URL. The V1 smoke test verifies that the first bootstrap exposes the custom tool and persists the managed shim before exit, and that a second process recognizes `/devcontainer status`. The tests also verify command routing, persisted state across restart, and disable behavior. The final V1 `github:ACCOUNT/REPOSITORY` smoke requires a configured remote and verifies the standard remote Git package path before release.
+Package acceptance tests install the plugin from a local Git repository for V2 and load the installed JavaScript through the supported V2 Node Host. OpenCode V1 1.18.29's on-demand `git+file://` installer is defective and unsupported for this acceptance path: V1 validation first performs a standard npm Git installation, then configures the resulting preinstalled package directory by file URL. The opt-in V1 test runs the actual 1.18.29 executable, verifies that first bootstrap sets up the custom tool and persists the managed shim before exit, and verifies that a second process recognizes `/devcontainer status`. Separate installed-package processes verify persisted activation-state visibility across restart and disable behavior. The final V1 `github:ACCOUNT/REPOSITORY` smoke requires a configured remote and verifies the standard remote Git package path before release.
 
 ## Documentation
 

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,30 +21,60 @@ describe("installed package", () => {
       "node script/check-dist.mjs",
     );
     expect(manifest.scripts?.check).toContain("npm run check:dist");
+    expect(manifest.scripts?.test).toBe(
+      'vitest run --exclude "test/integration/**"',
+    );
   });
 
-  it("rejects untracked generated output and cleans the probe", async () => {
-    const probe = path.join(
-      project,
-      "dist",
-      `.check-dist-probe-${process.pid}-${Date.now()}.js`,
+  it("fresh-builds dist and rejects obsolete tracked output", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "ocdc-dist-check-"));
+    await mkdir(path.join(root, "script"));
+    await mkdir(path.join(root, "dist"));
+    await cp(
+      path.join(project, "script", "check-dist.mjs"),
+      path.join(root, "script", "check-dist.mjs"),
     );
-    await writeFile(probe, "// untracked build output\n");
+    await writeFile(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        scripts: {
+          build:
+            "node -e \"require('fs').mkdirSync('dist',{recursive:true});require('fs').writeFileSync('dist/current.js','current\\n')\"",
+        },
+      }),
+    );
+    await writeFile(path.join(root, "dist", "current.js"), "current\n");
+    await writeFile(path.join(root, "dist", "obsolete.js"), "obsolete\n");
+    await execute("git", ["init", "--quiet"], { cwd: root });
+    await execute("git", ["add", "."], { cwd: root });
+    await execute(
+      "git",
+      [
+        "-c",
+        "user.name=OpenCode Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--quiet",
+        "-m",
+        "fixture",
+      ],
+      { cwd: root },
+    );
 
-    try {
-      await expect(
-        execute("node", ["script/check-dist.mjs"], {
-          cwd: project,
-          timeout: 120_000,
-        }),
-      ).rejects.toMatchObject({
-        stderr: expect.stringContaining(
-          "dist contains stale or uncommitted build output",
-        ),
-      });
-    } finally {
-      await rm(probe, { force: true });
-    }
+    await expect(
+      execute("node", ["script/check-dist.mjs"], {
+        cwd: root,
+        timeout: 120_000,
+      }),
+    ).rejects.toMatchObject({
+      stderr: expect.stringMatching(
+        /dist contains stale or uncommitted build output[\s\S]*D\s+dist\/obsolete\.js/,
+      ),
+    });
+    await expect(access(path.join(root, "dist", "obsolete.js"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it(

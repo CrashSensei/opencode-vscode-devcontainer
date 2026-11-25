@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,6 +307,28 @@ describe("V1 command shim", () => {
       ),
     ).rejects.toThrow("symlink");
     await expect(readFile(outside, "utf8")).resolves.toBe(original);
+  });
+
+  it("atomically replaces a raced destination symlink without touching its target", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "ocdc-command-race-"));
+    const commandDirectory = path.join(root, "command");
+    const destination = path.join(commandDirectory, "devcontainer.md");
+    const outside = path.join(root, "outside.md");
+    const marker = "<!-- managed-by: opencode-active-devcontainer -->";
+    await mkdir(commandDirectory);
+    await writeFile(destination, `${marker}\nold`);
+    await writeFile(outside, "outside must not change");
+    let raced = false;
+
+    await installV1Command(root, `${marker}\nnew`, async () => {
+      raced = true;
+      await rm(destination);
+      await symlink(outside, destination);
+    });
+
+    expect(raced).toBe(true);
+    await expect(readFile(outside, "utf8")).resolves.toBe("outside must not change");
+    await expect(readFile(destination, "utf8")).resolves.toBe(`${marker}\nnew`);
   });
 });
 

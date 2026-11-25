@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+rmSync(new URL("../dist", import.meta.url), { recursive: true, force: true });
 
 const build = spawnSync("npm", ["run", "build"], {
   cwd: root,

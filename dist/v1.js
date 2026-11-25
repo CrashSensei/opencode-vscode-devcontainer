@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tool, } from "@opencode-ai/plugin";
 import { Controller } from "./controller.js";
@@ -14,7 +15,7 @@ export function defaultV1ConfigDirectory(_platform = process.platform, home = ho
     const base = xdgConfigHome || path.join(home, ".config");
     return path.join(base, "opencode");
 }
-export async function installV1Command(configDirectory, content) {
+export async function installV1Command(configDirectory, content, beforeRename) {
     const directory = path.join(configDirectory, "command");
     const destination = path.join(directory, "devcontainer.md");
     let existing;
@@ -34,7 +35,20 @@ export async function installV1Command(configDirectory, content) {
         throw new Error(`Refusing to overwrite unrelated OpenCode command at ${destination}`);
     }
     await mkdir(directory, { recursive: true });
-    await writeFile(destination, content, "utf8");
+    const temporary = path.join(directory, `.devcontainer.md.${randomUUID()}.tmp`);
+    let handle;
+    try {
+        handle = await open(temporary, "wx", 0o600);
+        await handle.writeFile(content, "utf8");
+        await handle.close();
+        handle = undefined;
+        await beforeRename?.();
+        await rename(temporary, destination);
+    }
+    finally {
+        await handle?.close();
+        await rm(temporary, { force: true });
+    }
 }
 async function installPackagedV1Command(configDirectory) {
     const report = (error) => {

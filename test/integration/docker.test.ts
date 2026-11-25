@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -29,19 +29,25 @@ interface TestContainer {
 suite("Docker routing integration", () => {
   beforeAll(async () => {
     project = await mkdtemp(path.join(tmpdir(), "ocdc-project-"));
+    await chmod(project, 0o755);
     config = path.join(project, ".devcontainer", "devcontainer.json");
     nested = path.join(project, "packages", "fixture");
     await mkdir(path.dirname(config), { recursive: true });
     await mkdir(nested, { recursive: true });
     await writeFile(
       config,
-      `${JSON.stringify({ workspaceFolder: "/workspace/project", remoteUser: "root" })}\n`,
+      `${JSON.stringify({
+        workspaceFolder: "/workspace/project",
+        remoteUser: "ocdc",
+        remoteEnv: { REMOTE_ENV_FIXTURE: "remote-env" },
+        userEnvProbe: "loginShell",
+      })}\n`,
     );
     await writeFile(
       path.join(nested, "fixture.sh"),
       [
         "#!/bin/sh",
-        "printf 'fixture:%s:%s\\n' \"$PWD\" \"$(id -u)\"",
+        "printf 'fixture:%s:%s:%s:%s\\n' \"$PWD\" \"$(id -u)\" \"$REMOTE_ENV_FIXTURE\" \"$PROBED_ENV_FIXTURE\"",
         "printf 'fixture-stderr\\n' >&2",
         "exit 23",
         "",
@@ -74,7 +80,9 @@ suite("Docker routing integration", () => {
       timeoutMs: processTimeout,
     });
     expect(executed.code).toBe(23);
-    expect(executed.stdout).toBe("fixture:/workspace/project/packages/fixture:0\n");
+    expect(executed.stdout).toBe(
+      "fixture:/workspace/project/packages/fixture:1001:remote-env:probe-env\n",
+    );
     expect(executed.stderr).toContain("fixture-stderr\n");
   }, testTimeout);
 
@@ -109,15 +117,63 @@ suite("Docker routing integration", () => {
     expect((failure as Error).message).toContain(first.id);
     expect((failure as Error).message).toContain(second.id);
   }, testTimeout);
+
+  it("routes through a metadata-only guarded bind fallback", async () => {
+    const container = await startContainer({ metadataOnly: true });
+    const wrapped = await enabledRouter().wrap(project, nested, "./fixture.sh");
+
+    expect(wrapped).toContain(`devcontainer exec --container-id '${container.id}'`);
+    const executed = await runProcess("/bin/sh", ["-lc", wrapped!], {
+      timeoutMs: processTimeout,
+    });
+    expect(executed.code).toBe(23);
+    expect(executed.stdout).toBe(
+      "fixture:/workspace/project/packages/fixture:1001:remote-env:probe-env\n",
+    );
+  }, testTimeout);
+
+  it("rediscovers a replacement full ID without reactivation", async () => {
+    const first = await startContainer();
+    const router = enabledRouter();
+    const firstWrapper = await router.wrap(project, project, "true");
+    expect(firstWrapper).toContain(`--container-id '${first.id}'`);
+    await stopContainer(first.name);
+
+    const replacement = await startContainer();
+    const replacementWrapper = await router.wrap(project, project, "true");
+
+    expect(replacement.id).not.toBe(first.id);
+    expect(replacementWrapper).toContain(`--container-id '${replacement.id}'`);
+    expect(replacementWrapper).not.toContain(first.id);
+  }, testTimeout);
 });
 
 function enabledRouter(): Router {
   return new Router({ state: { isEnabled: async () => true } });
 }
 
-async function startContainer(): Promise<TestContainer> {
+async function startContainer(
+  options: { metadataOnly?: boolean } = {},
+): Promise<TestContainer> {
   const name = `ocdc-integration-${process.pid}-${++containerSequence}`;
   containerNames.add(name);
+  const metadata = JSON.stringify([
+    {
+      remoteUser: "ocdc",
+      remoteEnv: { REMOTE_ENV_FIXTURE: "remote-env" },
+      userEnvProbe: "loginShell",
+    },
+  ]);
+  const identityLabels = options.metadataOnly
+    ? ["--label", `devcontainer.metadata=${metadata}`]
+    : [
+        "--label",
+        `devcontainer.local_folder=${project}`,
+        "--label",
+        `devcontainer.config_file=${config}`,
+        "--label",
+        `devcontainer.metadata=${metadata}`,
+      ];
   const result = assertSuccess(
     await runProcess(
       "docker",
@@ -127,17 +183,15 @@ async function startContainer(): Promise<TestContainer> {
         "--rm",
         "--name",
         name,
-        "--label",
-        `devcontainer.local_folder=${project}`,
-        "--label",
-        `devcontainer.config_file=${config}`,
+        ...identityLabels,
         "--mount",
         `type=bind,source=${project},target=/workspace/project`,
         "--workdir",
         "/workspace/project",
         "alpine:3.22",
-        "sleep",
-        "300",
+        "/bin/sh",
+        "-c",
+        "adduser -D -u 1001 ocdc && printf 'export PROBED_ENV_FIXTURE=probe-env\\n' > /home/ocdc/.profile && chown ocdc:ocdc /home/ocdc/.profile && sleep 300",
       ],
       { timeoutMs: processTimeout },
     ),

@@ -235,7 +235,7 @@ describe("Router", () => {
     expect(discovery).toBe(2);
   });
 
-  it("fails closed when discovery fails", async () => {
+  it("fails closed with status and disable guidance when discovery fails", async () => {
     let ran = false;
     const router = new Router({
       state: { isEnabled: async () => true },
@@ -250,7 +250,9 @@ describe("Router", () => {
 
     await expect(
       router.wrap("/host/project", "/host/project", "touch host-file"),
-    ).rejects.toThrow("no matching container");
+    ).rejects.toThrow(
+      /Cannot route shell command for \/host\/project: no matching container.*\/devcontainer status.*\/devcontainer off/s,
+    );
     expect(ran).toBe(false);
   });
 

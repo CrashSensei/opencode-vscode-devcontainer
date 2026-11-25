@@ -26,6 +26,16 @@ function scriptedRunner(results: readonly RunResult[]) {
   const run: Run = async (command, args) => {
     calls.push({ command, args });
     const result = results[index++];
+    if (
+      args.includes("label=devcontainer.metadata") &&
+      (!result ||
+        result.code !== 0 ||
+        result.stdout.startsWith("[") ||
+        result.stdout === "not-json")
+    ) {
+      index -= 1;
+      return success();
+    }
     if (!result) {
       throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
     }
@@ -94,8 +104,9 @@ describe("discoverContainer", () => {
   it("prefers one exact local-folder label and captures its config", async () => {
     const project = resolve("/host/project");
     const runner = scriptedRunner([
-      success("exact-short\nfallback-short\n"),
-      success("exact-short\nfallback-short\n"),
+      success("exact-short\n"),
+      success("exact-short\n"),
+      success("fallback-short\n"),
       inspect([
         {
           Id: "exact-full",
@@ -114,7 +125,7 @@ describe("discoverContainer", () => {
           Name: "/broad-mount",
           State: { Running: true },
           Config: {
-            Labels: { "devcontainer.config_file": "/host/other/devcontainer.json" },
+            Labels: { "devcontainer.metadata": "[{}]" },
           },
           Mounts: [
             { Type: "bind", Source: "/host", Destination: "/host-mount" },
@@ -146,6 +157,16 @@ describe("discoverContainer", () => {
           "ps",
           "--filter",
           "label=devcontainer.config_file",
+          "--format",
+          "{{.ID}}",
+        ],
+      },
+      {
+        command: "docker",
+        args: [
+          "ps",
+          "--filter",
+          "label=devcontainer.metadata",
           "--format",
           "{{.ID}}",
         ],
@@ -245,7 +266,7 @@ describe("discoverContainer", () => {
     await expect(discoverContainer(project, runner.run)).rejects.toThrow(
       `No running Dev Container matches ${project}`,
     );
-    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls).toHaveLength(3);
   });
 
   it("reports every exact-match ID as ambiguous", async () => {
@@ -407,6 +428,78 @@ describe("discoverContainer", () => {
 
     await expect(discoverContainer("/host/project", runner.run)).rejects.toThrow(
       `Cannot parse Docker inspect output: ${detail}`,
+    );
+  });
+
+  it("uses valid devcontainer metadata for guarded bind fallback", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success(),
+      success(),
+      success("metadata-short\n"),
+      inspect([
+        {
+          Id: "metadata-full",
+          Name: "/metadata-only",
+          State: { Running: true },
+          Config: {
+            Labels: { "devcontainer.metadata": '[{"remoteUser":"vscode"}]' },
+          },
+          Mounts: [
+            { Type: "bind", Source: "/host", Destination: "/workspace" },
+          ],
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).resolves.toEqual({
+      id: "metadata-full",
+      name: "metadata-only",
+      match: "mount",
+      containerProjectRoot: "/workspace/project",
+    });
+  });
+
+  it("reports metadata-only bind fallback ambiguity", async () => {
+    const project = resolve("/host/project");
+    const container = (id: string): InspectContainer => ({
+      Id: id,
+      Name: `/${id}`,
+      State: { Running: true },
+      Config: { Labels: { "devcontainer.metadata": "[{}]" } },
+      Mounts: [{ Type: "bind", Source: project, Destination: "/workspace" }],
+    });
+    const runner = scriptedRunner([
+      success(),
+      success(),
+      success("one\ntwo\n"),
+      inspect([container("full-one"), container("full-two")]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      /Ambiguous.*mount.*full-one.*full-two/i,
+    );
+  });
+
+  it("does not broaden fallback for malformed metadata", async () => {
+    const project = resolve("/host/project");
+    const runner = scriptedRunner([
+      success(),
+      success(),
+      success("malformed-short\n"),
+      inspect([
+        {
+          Id: "malformed-full",
+          Name: "/malformed",
+          State: { Running: true },
+          Config: { Labels: { "devcontainer.metadata": "not-json" } },
+          Mounts: [{ Type: "bind", Source: "/", Destination: "/host" }],
+        },
+      ]),
+    ]);
+
+    await expect(discoverContainer(project, runner.run)).rejects.toThrow(
+      `No running Dev Container matches ${project}`,
     );
   });
 });

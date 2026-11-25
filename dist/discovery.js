@@ -3,11 +3,15 @@ import { assertSuccess, runProcess } from "./process.js";
 import { canonicalPath } from "./state.js";
 const localFolderLabel = "devcontainer.local_folder";
 const configPathLabel = "devcontainer.config_file";
+const metadataLabel = "devcontainer.metadata";
 export async function discoverContainer(project, run = runProcess) {
     const root = await canonicalPath(project);
     const localFolderIds = await listByLabel(localFolderLabel, run);
     const configPathIds = await listByLabel(configPathLabel, run);
-    const ids = [...new Set([...localFolderIds, ...configPathIds])];
+    const metadataIds = await listByLabel(metadataLabel, run);
+    const ids = [
+        ...new Set([...localFolderIds, ...configPathIds, ...metadataIds]),
+    ];
     if (ids.length === 0) {
         throw noMatch(root);
     }
@@ -29,7 +33,7 @@ export async function discoverContainer(project, run = runProcess) {
     const mountMatches = [];
     for (const container of containers) {
         const labels = container.Config.Labels;
-        if (!labels || !(localFolderLabel in labels || configPathLabel in labels)) {
+        if (!labels || !hasDevContainerIdentity(labels)) {
             continue;
         }
         let best;
@@ -65,6 +69,20 @@ export async function discoverContainer(project, run = runProcess) {
         return mountMatches[0];
     }
     throw noMatch(root);
+}
+function hasDevContainerIdentity(labels) {
+    if (localFolderLabel in labels || configPathLabel in labels)
+        return true;
+    const metadata = labels[metadataLabel];
+    if (metadata === undefined)
+        return false;
+    try {
+        const value = JSON.parse(metadata);
+        return Array.isArray(value) && value.every(isRecord);
+    }
+    catch {
+        return false;
+    }
 }
 async function listByLabel(label, run) {
     const result = assertSuccess(await run("docker", [

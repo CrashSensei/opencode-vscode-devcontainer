@@ -19,8 +19,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "pretest": "npm run build",
-    "test": "vitest run --exclude test/integration/**",
+    "test": "vitest run --exclude \"test/integration/**\"",
     "test:integration": "vitest run test/integration",
+    "test:v1-acceptance": "vitest run test/integration/v1.test.ts",
     "typecheck": "tsc --noEmit",
     "check:dist": "node script/check-dist.mjs",
     "check": "npm run typecheck && npm test && npm run check:dist",
