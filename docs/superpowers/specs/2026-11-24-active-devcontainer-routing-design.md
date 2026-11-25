@@ -2,11 +2,11 @@
 
 ## Summary
 
-Build a globally installable OpenCode server plugin that keeps OpenCode on the host while routing shell execution into the VS Code devcontainer already running for the current project. Host-side OpenCode retains its existing authentication, configuration, session history, and file access. The plugin never creates or manages containers.
+Build a Git-installable OpenCode server plugin that keeps OpenCode on the host while routing shell execution into the VS Code devcontainer already running for the current project. Host-side OpenCode retains its existing authentication, configuration, session history, and file access. The plugin never creates or manages containers.
 
 Container routing is explicitly enabled per project and remains enabled across OpenCode restarts until the user disables it. When enabled, routing fails closed: a command must execute in the selected devcontainer or return a clear error. It must never silently execute on the host.
 
-Version one supports Docker hosts on Linux and macOS. It requires the Docker CLI and a Dev Containers CLI whose `exec` command supports `--container-id`; version 0.91.0 is the initial tested version.
+One repository-root package supports OpenCode V1 1.18.29 and newer and OpenCode V2 through separate adapters over shared routing logic. Version one supports Docker hosts on Linux and macOS. It requires the Docker CLI and a Dev Containers CLI whose `exec` command supports `--container-id`; version 0.91.0 is the initial tested version.
 
 ## Goals
 
@@ -14,6 +14,8 @@ Version one supports Docker hosts on Linux and macOS. It requires the Docker CLI
 - Execute OpenCode shell commands in the active VS Code devcontainer for the project.
 - Discover the existing container without starting, rebuilding, stopping, or replacing it.
 - Require no committed host paths or per-project configuration.
+- Install directly from the Git repository without requiring an npm release.
+- Support OpenCode V1 1.18.29+ and V2 from one package.
 - Preserve the devcontainer's configured remote user and environment by executing through the Dev Containers CLI.
 - Recover automatically when VS Code rebuilds or restarts the container.
 - Prevent accidental host command execution while routing is enabled.
@@ -26,6 +28,7 @@ Version one supports Docker hosts on Linux and macOS. It requires the Docker CLI
 - Executing commands against arbitrary Docker containers.
 - Routing OpenCode file tools through the container. They continue to operate on the shared host workspace.
 - Supporting Windows or Podman in version one.
+- Supporting OpenCode V1 releases older than 1.18.29.
 - Supporting working directories outside the mapped project workspace.
 
 ## User Experience
@@ -40,13 +43,34 @@ Installing the plugin does not change execution by itself. Projects that have no
 
 Activation reports the selected container ID, container name, host project root, and container workspace root. If discovery finds no candidate or multiple candidates, activation makes no state change and explains what was found.
 
+The repository root is an installable package. V2 users can install it with OpenCode's Git package support, for example `opencode plugin add github:<account>/<repository>`, or configure the same Git package under `plugins`. V1 users configure the Git package under the singular `plugin` key. HTTPS and SSH Git package specifications are also supported. Installation must not depend on generated files excluded from Git.
+
 ## Architecture
 
-The plugin has four focused components.
+The plugin has five focused components.
+
+### Package And Version Adapters
+
+The repository root contains the package manifest and the default server entrypoint. The manifest exposes the server plugin from `.` so OpenCode can install a GitHub shortcut, HTTPS Git URL, SSH Git URL, branch, tag, or commit without a repository subdirectory selector. Runtime dependencies include the SDKs required by both supported OpenCode generations.
+
+The default export uses OpenCode's official dual-version object shape:
+
+```js
+export default {
+  ...Plugin.define({ id: "active-devcontainer", setup: setupV2 }),
+  server: setupV1,
+}
+```
+
+V2 invokes `setup()` and registers `shell.create.before` plus a command transform. V1 invokes `server()` and returns a `tool.execute.before` hook that rewrites the built-in `bash` tool, along with a V1 custom tool used by the command shim. During V1 setup, the adapter copies its packaged, marker-tagged `devcontainer.md` shim into the user command directory reported by OpenCode. It updates only a previously managed copy and refuses to overwrite an unrelated command with the same name. The shim exposes the same `/devcontainer` operations by invoking the custom tool. The adapters translate version-specific contexts and hook payloads into shared discovery, state, path-mapping, and command-building modules; routing policy is not duplicated.
+
+The V1 adapter supports 1.18.29 and newer because that is the first V1 release supporting the dual object entrypoint. Older V1 releases would require a separate package version or entrypoint and are outside version-one scope.
 
 ### Project State
 
-Project state uses plugin storage with a key derived from the canonical project path. The stored value contains only the enabled flag and a schema version. Container IDs and path mappings are not persisted because they become stale after a rebuild.
+Project state uses a small shared JSON file at `$XDG_STATE_HOME/opencode/active-devcontainer/state.json`. When `XDG_STATE_HOME` is unset, the fallback is `~/.local/state/opencode/active-devcontainer/state.json` on Linux and `~/Library/Application Support/opencode/active-devcontainer/state.json` on macOS. A key derived from the canonical project path stores only the enabled flag and a schema version. Container IDs and path mappings are not persisted because they become stale after a rebuild.
+
+Both version adapters use this state store, so activation survives OpenCode restarts and an upgrade from V1 to V2. Updates use atomic replacement and user-only file permissions. The file contains no credentials or project content.
 
 Canonicalization resolves symlinks where possible and removes insignificant trailing separators. Moving a project therefore creates a distinct state entry and requires activation at the new location.
 
@@ -74,7 +98,7 @@ For each shell launch, the router canonicalizes the requested host CWD and requi
 
 ### Shell Router
 
-The plugin registers OpenCode's `shell.create.before` hook. If routing is disabled for the current project, the hook leaves the event unchanged. If routing is enabled, it:
+The V2 adapter registers OpenCode's `shell.create.before` hook. The V1 adapter applies the same router in `tool.execute.before` when the tool is the built-in `bash` tool. If routing is disabled for the current project, the adapter leaves the event or tool arguments unchanged. If routing is enabled, it:
 
 1. Discovers exactly one current container.
 2. Resolves the host CWD to a container CWD.
@@ -127,6 +151,7 @@ An inner command that runs and returns nonzero is a normal command failure; its 
 - Ambiguous discovery fails instead of guessing.
 - Enabled routing fails closed instead of falling back to host execution.
 - The plugin does not expose container lifecycle operations.
+- The shared state file uses atomic writes and user-only permissions.
 
 ## Testing
 
@@ -135,6 +160,7 @@ An inner command that runs and returns nonzero is a normal command failure; its 
 Unit tests use injected process and storage adapters to cover:
 
 - Canonical project keys and persisted enable/disable behavior.
+- Shared state compatibility between V1 and V2 adapters.
 - Exact `devcontainer.local_folder` selection.
 - Dev Container metadata filtering.
 - Bind-mount fallback and longest-prefix mapping.
@@ -147,6 +173,7 @@ Unit tests use injected process and storage adapters to cover:
 - Failure without host fallback for every routing error.
 - Rediscovery selecting a replacement container after rebuild.
 - Dependency and exact-ID capability probe failures.
+- Equivalent V1 tool-hook and V2 shell-hook command construction.
 
 ### Integration Tests
 
@@ -162,11 +189,15 @@ Docker integration tests create disposable, labeled containers with temporary bi
 
 Tests that require Docker or the Dev Containers CLI are separately marked so unit tests remain runnable without either dependency. A manual acceptance test opens a project in a VS Code devcontainer, enables routing from host OpenCode, verifies the remote user and toolchain, rebuilds the container, and verifies that the next command uses the replacement container.
 
+Package acceptance tests install the plugin from a local Git repository rather than a workspace link, then exercise the V1 adapter on OpenCode 1.18.29 and the V2 adapter on the supported V2 release. They verify plugin discovery, activation, command routing, persisted state across restart, and disable behavior. A GitHub installation smoke test verifies the documented repository shortcut before release.
+
 ## Documentation
 
 The README will document:
 
-- Global plugin installation and OpenCode registration.
+- Git repository installation through GitHub shortcuts, HTTPS, and SSH.
+- V1 `plugin` and V2 `plugins` configuration examples.
+- The V1 1.18.29 minimum and the tested V2 version.
 - Docker and Dev Containers CLI prerequisites.
 - The tested CLI version and exact-ID capability requirement.
 - The activation, status, and disable commands.
@@ -183,3 +214,5 @@ The README will document:
 - Rebuilding the VS Code devcontainer does not require reactivation; the next shell command discovers the replacement container.
 - Missing, stopped, or ambiguous containers cause a routing error and never execute the command on the host.
 - No repository configuration contains user-specific absolute paths.
+- The plugin installs from the repository root through a Git package specification.
+- The same installed package routes commands on OpenCode V1 1.18.29 and V2, with activation state retained when moving between them.
