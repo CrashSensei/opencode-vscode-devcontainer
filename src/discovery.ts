@@ -1,7 +1,7 @@
 import { isAbsolute, posix, relative, sep } from "node:path";
 
-import { assertSuccess, runProcess, type Run } from "./process.ts";
-import { canonicalPath } from "./state.ts";
+import { assertSuccess, runProcess, type Run } from "./process.js";
+import { canonicalPath } from "./state.js";
 
 const localFolderLabel = "devcontainer.local_folder";
 const configPathLabel = "devcontainer.config_file";

@@ -113,7 +113,7 @@ describe("plugin adapters", () => {
     const server = import.meta.resolve("opencode-active-devcontainer/server");
 
     expect(fileURLToPath(server)).toBe(
-      fileURLToPath(new URL("../src/index.ts", import.meta.url)),
+      fileURLToPath(new URL("../dist/index.js", import.meta.url)),
     );
   });
 
@@ -122,6 +122,9 @@ describe("plugin adapters", () => {
     const entrypoint = Host.resolve({ directory: root }).server;
 
     expect(entrypoint).toBeDefined();
+    expect(fileURLToPath(entrypoint!)).toBe(
+      fileURLToPath(new URL("../dist/index.js", import.meta.url)),
+    );
     const loaded = (await Host.load(entrypoint!)) as {
       default?: { id?: string; setup?: unknown; server?: unknown };
     };

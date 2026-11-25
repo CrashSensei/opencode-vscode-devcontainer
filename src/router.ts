@@ -5,9 +5,9 @@ import { isAbsolute, posix, relative, sep } from "node:path";
 import {
   discoverContainer,
   type ContainerSelection,
-} from "./discovery.ts";
-import { assertSuccess, runProcess, type Run } from "./process.ts";
-import { canonicalPath } from "./state.ts";
+} from "./discovery.js";
+import { assertSuccess, runProcess, type Run } from "./process.js";
+import { canonicalPath } from "./state.js";
 
 export function shellQuote(value: string): string {
   if (value.includes("\0")) {

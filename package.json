@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./server": "./src/index.ts"
+    ".": "./dist/index.js",
+    "./server": "./dist/index.js"
   },
   "files": [
+    "dist",
     "src",
     "command",
     "README.md",
@@ -16,11 +17,14 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "pretest": "npm run build",
     "test": "vitest run --exclude test/integration/**",
     "test:integration": "vitest run test/integration",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@opencode-ai/plugin": "^1.19.6",

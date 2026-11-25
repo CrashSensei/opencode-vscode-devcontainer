@@ -9,9 +9,9 @@ import {
   type Plugin,
 } from "@opencode-ai/plugin";
 
-import { Controller } from "./controller.ts";
-import { Router } from "./router.ts";
-import { defaultStateFile, StateStore } from "./state.ts";
+import { Controller } from "./controller.js";
+import { Router } from "./router.js";
+import { defaultStateFile, StateStore } from "./state.js";
 
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 

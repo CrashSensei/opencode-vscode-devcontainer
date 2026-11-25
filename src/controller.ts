@@ -1,6 +1,6 @@
-import { assertSuccess, runProcess, type Run } from "./process.ts";
-import type { RouterResolution } from "./router.ts";
-import { canonicalPath } from "./state.ts";
+import { assertSuccess, runProcess, type Run } from "./process.js";
+import type { RouterResolution } from "./router.js";
+import { canonicalPath } from "./state.js";
 
 export type Operation = "on" | "off" | "status";
 
