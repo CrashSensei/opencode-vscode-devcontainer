@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,7 +13,7 @@ const project = fileURLToPath(new URL("..", import.meta.url));
 
 describe("installed package", () => {
   it(
-    "loads through the V2 Node Host after a local Git install",
+    "loads V2 from local Git and exercises V1 from the preinstalled package",
     async () => {
       const root = await mkdtemp(path.join(tmpdir(), "ocdc-git-install-"));
       const repository = path.join(root, "repository");
@@ -74,11 +74,40 @@ describe("installed package", () => {
       );
 
       const loaded = (await Host.load(entrypoint!)) as {
-        default?: { id?: string; setup?: unknown; server?: unknown };
+        default?: {
+          id?: string;
+          setup?: unknown;
+          server?: (input: unknown) => Promise<{
+            tool?: Record<string, unknown>;
+          }>;
+        };
       };
       expect(loaded.default).toMatchObject({ id: "active-devcontainer" });
       expect(loaded.default?.setup).toBeTypeOf("function");
       expect(loaded.default?.server).toBeTypeOf("function");
+
+      const config = path.join(root, "v1-config");
+      const previous = process.env.OPENCODE_CONFIG_DIR;
+      process.env.OPENCODE_CONFIG_DIR = config;
+      try {
+        const hooks = await loaded.default!.server!({
+          directory: repository,
+          client: {
+            path: {
+              get: () => {
+                throw new Error("V1 setup must not use client RPC");
+              },
+            },
+          },
+        });
+        expect(hooks.tool?.devcontainer).toBeDefined();
+        await expect(
+          readFile(path.join(config, "command", "devcontainer.md"), "utf8"),
+        ).resolves.toContain("managed-by: opencode-active-devcontainer");
+      } finally {
+        if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+        else process.env.OPENCODE_CONFIG_DIR = previous;
+      }
     },
     120_000,
   );

@@ -161,6 +161,12 @@ describe("V1 adapter", () => {
     );
   });
 
+  it("treats an empty XDG_CONFIG_HOME as unset", () => {
+    expect(defaultV1ConfigDirectory("linux", "/home/me", "")).toBe(
+      "/home/me/.config/opencode",
+    );
+  });
+
   it.each([
     ["omitted", undefined, "/project"],
     ["empty", "", "/project"],

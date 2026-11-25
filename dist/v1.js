@@ -11,7 +11,7 @@ const commandDescription = "Manage routing to the active VS Code devcontainer";
 export function defaultV1ConfigDirectory(_platform = process.platform, home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME, opencodeConfigDirectory = process.env.OPENCODE_CONFIG_DIR) {
     if (opencodeConfigDirectory)
         return opencodeConfigDirectory;
-    const base = xdgConfigHome ?? path.join(home, ".config");
+    const base = xdgConfigHome || path.join(home, ".config");
     return path.join(base, "opencode");
 }
 export async function installV1Command(configDirectory, content) {

@@ -35,7 +35,7 @@ export function defaultV1ConfigDirectory(
   opencodeConfigDirectory = process.env.OPENCODE_CONFIG_DIR,
 ): string {
   if (opencodeConfigDirectory) return opencodeConfigDirectory;
-  const base = xdgConfigHome ?? path.join(home, ".config");
+  const base = xdgConfigHome || path.join(home, ".config");
   return path.join(base, "opencode");
 }
 

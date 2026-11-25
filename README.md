@@ -40,6 +40,8 @@ On the first V1 process after Git auto-install, the `devcontainer` custom tool i
 
 Replace `ACCOUNT/REPOSITORY` with this repository's GitHub location. Git branches, tags, commit hashes, HTTPS URLs, and SSH URLs use OpenCode's standard Git package syntax.
 
+OpenCode V1 1.18.29 has a defective on-demand installer for local `git+file://` package specifications. Local V1 acceptance testing therefore performs a standard npm Git installation first and configures the resulting preinstalled package directory by file URL. The final V1 `github:ACCOUNT/REPOSITORY` smoke requires this repository to have a configured remote. V2's automated local Git installation test continues to use `git+file://` directly.
+
 ## Use
 
 Open the project in a VS Code devcontainer. In a host terminal, change to the same project folder and start OpenCode.
