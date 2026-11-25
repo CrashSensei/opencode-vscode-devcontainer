@@ -114,7 +114,19 @@ export class Router {
       );
     }
     const probe = assertSuccess(result, probeDescription);
-    const probedRoot = probe.stdout.trim();
+    const lineEndingLength = probe.stdout.endsWith("\r\n")
+      ? 2
+      : probe.stdout.endsWith("\n")
+        ? 1
+        : 0;
+    const probedRoot = lineEndingLength
+      ? probe.stdout.slice(0, -lineEndingLength)
+      : probe.stdout;
+    if (lineEndingLength === 0 || probedRoot.includes("\n")) {
+      throw new Error(
+        `${probeDescription} must return exactly one trailing line ending`,
+      );
+    }
     if (!posix.isAbsolute(probedRoot)) {
       throw new Error(
         `${probeDescription} returned a non-absolute path: ${JSON.stringify(probedRoot)}`,

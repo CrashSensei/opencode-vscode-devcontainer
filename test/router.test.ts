@@ -341,6 +341,44 @@ describe("Router", () => {
     );
   });
 
+  it.each([
+    ["/workspace/trailing space \n", "/workspace/trailing space "],
+    ["/workspace/trailing-tab\t\r\n", "/workspace/trailing-tab\t"],
+  ])("preserves path whitespace before the pwd line ending", async (stdout, expected) => {
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({ code: 0, stdout, stderr: "" }),
+    });
+
+    await expect(router.resolve("/host/project")).resolves.toMatchObject({
+      containerRoot: expected,
+    });
+  });
+
+  it.each(["/workspace\nextra output\n", "/workspace"])(
+    "rejects pwd output without exactly one trailing line ending: %j",
+    async (stdout) => {
+      const router = new Router({
+        state: { isEnabled: async () => true },
+        discover: async () => ({
+          id: "container-id",
+          name: "project",
+          match: "label",
+        }),
+        run: async () => ({ code: 0, stdout, stderr: "" }),
+      });
+
+      await expect(router.resolve("/host/project")).rejects.toThrow(
+        /exactly one trailing line ending/i,
+      );
+    },
+  );
+
   it("rejects NUL in the original command", async () => {
     const router = new Router({
       state: { isEnabled: async () => true },
