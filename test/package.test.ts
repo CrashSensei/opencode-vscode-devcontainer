@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -18,9 +18,33 @@ describe("installed package", () => {
     ) as { scripts?: Record<string, string> };
 
     expect(manifest.scripts?.["check:dist"]).toBe(
-      "npm run build && git diff --exit-code -- dist",
+      "node script/check-dist.mjs",
     );
     expect(manifest.scripts?.check).toContain("npm run check:dist");
+  });
+
+  it("rejects untracked generated output and cleans the probe", async () => {
+    const probe = path.join(
+      project,
+      "dist",
+      `.check-dist-probe-${process.pid}-${Date.now()}.js`,
+    );
+    await writeFile(probe, "// untracked build output\n");
+
+    try {
+      await expect(
+        execute("node", ["script/check-dist.mjs"], {
+          cwd: project,
+          timeout: 120_000,
+        }),
+      ).rejects.toMatchObject({
+        stderr: expect.stringContaining(
+          "dist contains stale or uncommitted build output",
+        ),
+      });
+    } finally {
+      await rm(probe, { force: true });
+    }
   });
 
   it(
