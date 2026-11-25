@@ -191,23 +191,38 @@ describe("V1 adapter", () => {
   });
 
   it("returns hooks without calling client.path.get during bootstrap", async () => {
+    const configRoot = await mkdtemp(path.join(tmpdir(), "ocdc-v1-home-"));
+    vi.stubEnv("XDG_CONFIG_HOME", configRoot);
     const get = vi.fn(() => new Promise<never>(() => undefined));
+    try {
+      const outcome = await Promise.race([
+        setupV1({
+          directory: "/project",
+          client: { path: { get } },
+        } as never),
+        new Promise<"blocked">((resolve) =>
+          setImmediate(() => resolve("blocked")),
+        ),
+      ]);
 
-    const outcome = await Promise.race([
-      setupV1({
-        directory: "/project",
-        client: { path: { get } },
-      } as never),
-      new Promise<"blocked">((resolve) =>
-        setImmediate(() => resolve("blocked")),
-      ),
-    ]);
-
-    expect(outcome).not.toBe("blocked");
-    if (outcome === "blocked") throw new Error("setupV1 blocked on client RPC");
-    expect(outcome["tool.execute.before"]).toBeTypeOf("function");
-    expect(outcome.tool?.devcontainer).toBeDefined();
-    expect(get).not.toHaveBeenCalled();
+      expect(outcome).not.toBe("blocked");
+      if (outcome === "blocked") {
+        throw new Error("setupV1 blocked during command installation");
+      }
+      expect(outcome["tool.execute.before"]).toBeTypeOf("function");
+      expect(outcome.tool?.devcontainer).toBeDefined();
+      expect(get).not.toHaveBeenCalled();
+      await vi.waitFor(async () => {
+        await expect(
+          readFile(
+            path.join(configRoot, "opencode", "command", "devcontainer.md"),
+            "utf8",
+          ),
+        ).resolves.toContain("managed-by: opencode-active-devcontainer");
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("installs the packaged shim in a controlled background task", async () => {

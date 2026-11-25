@@ -76,7 +76,7 @@ export function scheduleV1CommandInstallation(
   configDirectory: string,
   options: V1CommandInstallationOptions = {},
 ): Promise<void> {
-  const schedule = options.schedule ?? ((task) => setTimeout(task, 0));
+  const schedule = options.schedule ?? ((task) => task());
   const report =
     options.report ??
     ((error: Error) =>

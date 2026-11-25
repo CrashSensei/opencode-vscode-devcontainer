@@ -35,7 +35,7 @@ export async function installV1Command(configDirectory, content) {
     await writeFile(destination, content, "utf8");
 }
 export function scheduleV1CommandInstallation(configDirectory, options = {}) {
-    const schedule = options.schedule ?? ((task) => setTimeout(task, 0));
+    const schedule = options.schedule ?? ((task) => task());
     const report = options.report ??
         ((error) => console.error("Failed to install the managed devcontainer command:", error));
     let complete;

@@ -4,7 +4,7 @@
 
 **Goal:** Make OpenCode V1 bootstrap return its custom tool and hooks immediately while installing the managed slash-command shim nonblockingly for discovery after one restart.
 
-**Architecture:** Keep `scheduleV1CommandInstallation` as a deferred filesystem operation using the OpenCode config directory derived from XDG and supported platform defaults, and remove the ineffective runtime `config.command` mutation and bootstrap client RPC. V1's first process uses the immediately registered `devcontainer` custom tool; the asynchronously written managed command is discovered by the next process. V2 remains unchanged.
+**Architecture:** Keep `scheduleV1CommandInstallation` as a nonblocking filesystem operation using the OpenCode config directory derived from XDG and supported platform defaults, and remove the ineffective runtime `config.command` mutation and bootstrap client RPC. V1's first process uses the immediately registered `devcontainer` custom tool; the asynchronously written managed command is discovered by the next process. V2 remains unchanged.
 
 **Tech Stack:** TypeScript, Vitest, OpenCode V1.18.29 CLI, OpenCode V2 Host API, npm, Docker, Dev Containers CLI 0.91.0
 
