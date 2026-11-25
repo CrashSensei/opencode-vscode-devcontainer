@@ -167,40 +167,14 @@ describe("V1 adapter", () => {
     expect(execute).toHaveBeenCalledWith(undefined);
   });
 
-  it("injects the devcontainer command into V1 config before discovery", async () => {
+  it("does not inject a runtime command after V1 command discovery", () => {
     const hooks = createV1Hooks(
       { wrap: vi.fn() },
       { execute: vi.fn() },
       "/project",
     );
-    const config: {
-      command?: Record<
-        string,
-        { template: string; description?: string }
-      >;
-    } = {};
 
-    await hooks.config!(config as never);
-
-    expect(config.command?.devcontainer).toEqual({
-      description: "Manage routing to the active VS Code devcontainer",
-      template:
-        "Call the `devcontainer` tool with action `$ARGUMENTS`. Use `status` when no argument is provided. Return the tool result verbatim.",
-    });
-  });
-
-  it("preserves a user-defined V1 devcontainer command", async () => {
-    const hooks = createV1Hooks(
-      { wrap: vi.fn() },
-      { execute: vi.fn() },
-      "/project",
-    );
-    const existing = { template: "user command", description: "custom" };
-    const config = { command: { devcontainer: existing } };
-
-    await hooks.config!(config as never);
-
-    expect(config.command.devcontainer).toBe(existing);
+    expect(hooks.config).toBeUndefined();
   });
 
   it("returns hooks before client.path.get can resolve", async () => {

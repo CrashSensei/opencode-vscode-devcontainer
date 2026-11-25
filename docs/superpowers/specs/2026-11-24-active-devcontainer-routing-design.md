@@ -62,7 +62,7 @@ export default {
 }
 ```
 
-V2 invokes `setup()` and registers `shell.create.before` plus a command transform. V1 invokes `server()` and returns a `tool.execute.before` hook that rewrites the built-in `bash` tool, along with a V1 custom tool used by the command shim. During V1 setup, the adapter copies its packaged, marker-tagged `devcontainer.md` shim into the user command directory reported by OpenCode. It updates only a previously managed copy and refuses to overwrite an unrelated command with the same name. The shim exposes the same `/devcontainer` operations by invoking the custom tool. The adapters translate version-specific contexts and hook payloads into shared discovery, state, path-mapping, and command-building modules; routing policy is not duplicated.
+V2 invokes `setup()` and registers `shell.create.before` plus a command transform, making `/devcontainer` available immediately. V1 invokes `server()` and immediately returns a `tool.execute.before` hook that rewrites the built-in `bash` tool, along with a V1 `devcontainer` custom tool. It schedules a nonblocking copy of its packaged, marker-tagged `devcontainer.md` shim into the user command directory reported by OpenCode. It updates only a previously managed copy and refuses to overwrite an unrelated command with the same name. V1 discovers slash commands before a newly Git-installed plugin can write this shim, so the custom tool is available in the first process and the managed `/devcontainer` command becomes available after one restart. Runtime config command injection is not used because it cannot affect first-process V1 command discovery. The shim exposes the same operations by invoking the custom tool. The adapters translate version-specific contexts and hook payloads into shared discovery, state, path-mapping, and command-building modules; routing policy is not duplicated.
 
 The V1 adapter supports 1.18.29 and newer because that is the first V1 release supporting the dual object entrypoint. Older V1 releases would require a separate package version or entrypoint and are outside version-one scope.
 
@@ -189,7 +189,7 @@ Docker integration tests create disposable, labeled containers with temporary bi
 
 Tests that require Docker or the Dev Containers CLI are separately marked so unit tests remain runnable without either dependency. A manual acceptance test opens a project in a VS Code devcontainer, enables routing from host OpenCode, verifies the remote user and toolchain, rebuilds the container, and verifies that the next command uses the replacement container.
 
-Package acceptance tests install the plugin from a local Git repository rather than a workspace link, then exercise the V1 adapter on OpenCode 1.18.29 and the V2 adapter on the supported V2 release. They verify plugin discovery, activation, command routing, persisted state across restart, and disable behavior. A GitHub installation smoke test verifies the documented repository shortcut before release.
+Package acceptance tests install the plugin from a local Git repository rather than a workspace link, then exercise the V1 adapter on OpenCode 1.18.29 and the V2 adapter on the supported V2 release. The V1 smoke test verifies that the first bootstrap loads without blocking, immediately exposes the custom tool, installs the managed shim, and that a second process recognizes `/devcontainer status`. The V2 smoke test verifies immediate command registration. The tests also verify command routing, persisted state across restart, and disable behavior. A GitHub installation smoke test verifies the documented repository shortcut before release.
 
 ## Documentation
 
@@ -197,6 +197,7 @@ The README will document:
 
 - Git repository installation through GitHub shortcuts, HTTPS, and SSH.
 - V1 `plugin` and V2 `plugins` configuration examples.
+- The V1 first-process custom tool, one-restart slash-command lifecycle, and immediate V2 command behavior.
 - The V1 1.18.29 minimum and the tested V2 version.
 - Docker and Dev Containers CLI prerequisites.
 - The tested CLI version and exact-ID capability requirement.
@@ -215,4 +216,6 @@ The README will document:
 - Missing, stopped, or ambiguous containers cause a routing error and never execute the command on the host.
 - No repository configuration contains user-specific absolute paths.
 - The plugin installs from the repository root through a Git package specification.
+- On V1, the first process after Git auto-install loads without blocking and exposes the `devcontainer` custom tool while installing the managed shim; the next process recognizes `/devcontainer status`.
+- On V2, `/devcontainer` is registered in the first process.
 - The same installed package routes commands on OpenCode V1 1.18.29 and V2, with activation state retained when moving between them.

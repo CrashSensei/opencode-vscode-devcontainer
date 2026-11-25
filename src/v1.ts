@@ -15,8 +15,6 @@ import { defaultStateFile, StateStore } from "./state.js";
 
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
-const commandTemplate =
-  "Call the `devcontainer` tool with action `$ARGUMENTS`. Use `status` when no argument is provided. Return the tool result verbatim.";
 
 interface RouterLike {
   wrap(
@@ -152,13 +150,6 @@ export function createV1Hooks(
   project: string,
 ): Hooks {
   return {
-    config: async (config) => {
-      config.command ??= {};
-      config.command.devcontainer ??= {
-        description: commandDescription,
-        template: commandTemplate,
-      };
-    },
     tool: {
       devcontainer: tool({
         description: commandDescription,

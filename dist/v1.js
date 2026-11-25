@@ -8,7 +8,6 @@ import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
 const marker = "<!-- managed-by: opencode-active-devcontainer -->";
 const commandDescription = "Manage routing to the active VS Code devcontainer";
-const commandTemplate = "Call the `devcontainer` tool with action `$ARGUMENTS`. Use `status` when no argument is provided. Return the tool result verbatim.";
 export async function installV1Command(configDirectory, content) {
     const directory = path.join(configDirectory, "command");
     const destination = path.join(directory, "devcontainer.md");
@@ -81,13 +80,6 @@ export async function routeV1Bash(router, project, input, output) {
 }
 export function createV1Hooks(router, controller, project) {
     return {
-        config: async (config) => {
-            config.command ??= {};
-            config.command.devcontainer ??= {
-                description: commandDescription,
-                template: commandTemplate,
-            };
-        },
         tool: {
             devcontainer: tool({
                 description: commandDescription,

@@ -36,11 +36,15 @@ V1 configuration:
 }
 ```
 
+On the first V1 process after Git auto-install, the `devcontainer` custom tool is available immediately, but V1 has already discovered slash commands before the plugin can install its managed command shim. During that run, ask OpenCode to use the `devcontainer` tool with action `on`, `status`, or `off`. Restart OpenCode once to make `/devcontainer` available. V2 registers `/devcontainer` immediately and does not require this restart.
+
 Replace `ACCOUNT/REPOSITORY` with this repository's GitHub location. Git branches, tags, commit hashes, HTTPS URLs, and SSH URLs use OpenCode's standard Git package syntax.
 
 ## Use
 
 Open the project in a VS Code devcontainer. In a host terminal, change to the same project folder and start OpenCode.
+
+For V1's first process after installation, use the immediate custom tool alternative described above or restart once before using these slash commands:
 
 ```text
 /devcontainer on
