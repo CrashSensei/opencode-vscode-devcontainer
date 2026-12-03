@@ -20,11 +20,10 @@ export function registerTui(
             const result = await context.client
               .rpc(DevcontainerRpc)
               .execute({ input: commandInput });
-            const { text } = result as { text: string };
             const operation = commandInput.trim().toLowerCase();
             context.ui.toast.show({
               title,
-              message: text,
+              message: result.text,
               variant:
                 operation === "on" || operation === "off"
                   ? "success"

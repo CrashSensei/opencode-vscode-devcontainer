@@ -14,8 +14,7 @@ export async function registerV2(context, router, controller, project) {
     const shellRegistration = await context.shell.hook("create.before", (event) => routeV2Shell(router, project, event));
     const rpcRegistration = await context.rpc.register(DevcontainerRpc, {
         execute: async (input) => {
-            const { input: commandInput } = input;
-            return { text: await controller.execute(commandInput) };
+            return { text: await controller.execute(input.input) };
         },
     });
     return async () => {

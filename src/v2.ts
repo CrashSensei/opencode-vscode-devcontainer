@@ -50,8 +50,7 @@ export async function registerV2(
   );
   const rpcRegistration = await context.rpc.register(DevcontainerRpc, {
     execute: async (input) => {
-      const { input: commandInput } = input as { input: string };
-      return { text: await controller.execute(commandInput) };
+      return { text: await controller.execute(input.input) };
     },
   });
 
