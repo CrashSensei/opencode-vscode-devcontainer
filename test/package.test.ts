@@ -12,10 +12,13 @@ const execute = promisify(execFile);
 const project = fileURLToPath(new URL("..", import.meta.url));
 
 describe("installed package", () => {
-  it("gates committed runtime output in the main check", async () => {
+  it("gates committed runtime output and client entrypoints", async () => {
     const manifest = JSON.parse(
       await readFile(path.join(project, "package.json"), "utf8"),
-    ) as { scripts?: Record<string, string> };
+    ) as {
+      scripts?: Record<string, string>;
+      exports?: Record<string, string>;
+    };
 
     expect(manifest.scripts?.["check:dist"]).toBe(
       "node script/check-dist.mjs",
@@ -24,6 +27,12 @@ describe("installed package", () => {
     expect(manifest.scripts?.test).toBe(
       'vitest run --exclude "test/integration/**"',
     );
+    expect(manifest.exports).toMatchObject({
+      ".": "./dist/index.js",
+      "./tui": "./dist/tui.js",
+      "./rpc": "./dist/rpc.js",
+      "./gui-experimental": "./dist/gui-experimental.cjs",
+    });
   });
 
   it("fresh-builds dist and rejects obsolete tracked output", async () => {
@@ -128,6 +137,23 @@ describe("installed package", () => {
         installation,
         "node_modules",
         "opencode-vscode-devcontainer",
+      );
+      const installedManifest = JSON.parse(
+        await readFile(path.join(installed, "package.json"), "utf8"),
+      ) as { exports?: Record<string, string> };
+      expect(installedManifest.exports).toMatchObject({
+        ".": "./dist/index.js",
+        "./tui": "./dist/tui.js",
+        "./rpc": "./dist/rpc.js",
+        "./gui-experimental": "./dist/gui-experimental.cjs",
+      });
+      await Promise.all(
+        [
+          "dist/index.js",
+          "dist/tui.js",
+          "dist/rpc.js",
+          "dist/gui-experimental.cjs",
+        ].map((file) => access(path.join(installed, file))),
       );
       const entrypoint = Host.resolve({
         directory: installed,

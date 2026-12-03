@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { Plugin } from "@opencode/plugin";
 import { Controller } from "./controller.js";
+import { DevcontainerRpc } from "./rpc.js";
 import { Router } from "./router.js";
 import { defaultStateFile, StateStore } from "./state.js";
 export async function routeV2Shell(router, project, event) {
@@ -11,18 +12,14 @@ export async function routeV2Shell(router, project, event) {
 }
 export async function registerV2(context, router, controller, project) {
     const shellRegistration = await context.shell.hook("create.before", (event) => routeV2Shell(router, project, event));
-    const commandRegistration = await context.command.transform((editor) => {
-        editor.add({
-            name: "vs-devcontainer",
-            description: "Manage routing to the active VS Code devcontainer",
-            execute: async ({ sessionID, prompt }) => {
-                const result = await controller.execute(prompt.text);
-                await context.session.synthetic({ sessionID, text: result });
-            },
-        });
+    const rpcRegistration = await context.rpc.register(DevcontainerRpc, {
+        execute: async (input) => {
+            const { input: commandInput } = input;
+            return { text: await controller.execute(commandInput) };
+        },
     });
     return async () => {
-        await commandRegistration.dispose();
+        await rpcRegistration.dispose();
         await shellRegistration.dispose();
     };
 }
