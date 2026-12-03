@@ -14,7 +14,7 @@ export function registerTui(context) {
                     try {
                         const result = await context.client
                             .rpc(DevcontainerRpc)
-                            .execute({ input: commandInput });
+                            .execute({ input: commandInput }, context.location ? { location: context.location } : undefined);
                         const operation = commandInput.trim().toLowerCase();
                         context.ui.toast.show({
                             title,
@@ -25,9 +25,15 @@ export function registerTui(context) {
                         });
                     }
                     catch (error) {
+                        const message = typeof error === "object" &&
+                            error !== null &&
+                            "message" in error &&
+                            typeof error.message === "string"
+                            ? error.message
+                            : String(error);
                         context.ui.toast.show({
                             title,
-                            message: error instanceof Error ? error.message : String(error),
+                            message,
                             variant: "error",
                         });
                     }

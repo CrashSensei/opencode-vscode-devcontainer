@@ -17,6 +17,7 @@ function setup() {
     | (() => { commands: RegisteredCommand[] })
     | undefined;
   const context = {
+    location: { directory: "/project" },
     client: {
       rpc: () => ({ execute }),
     },
@@ -44,7 +45,10 @@ describe("TUI plugin", () => {
     expect(registeredCleanup).toBeUndefined();
 
     await command.run("status");
-    expect(execute).toHaveBeenLastCalledWith({ input: "status" });
+    expect(execute).toHaveBeenLastCalledWith(
+      { input: "status" },
+      { location: { directory: "/project" } },
+    );
     expect(show).toHaveBeenLastCalledWith({
       title: "VS Devcontainer",
       message: "result:status",
@@ -79,7 +83,10 @@ describe("TUI plugin", () => {
 
       await command.run(input);
 
-      expect(execute).toHaveBeenCalledWith({ input: forwarded });
+      expect(execute).toHaveBeenCalledWith(
+        { input: forwarded },
+        { location: { directory: "/project" } },
+      );
       expect(show).toHaveBeenCalledWith({
         title: "VS Devcontainer",
         message: `result:${forwarded}`,
@@ -90,6 +97,10 @@ describe("TUI plugin", () => {
 
   it.each([
     [new Error("Docker unavailable"), "Docker unavailable"],
+    [
+      { type: "rpc.unavailable", message: "RPC unavailable" },
+      "RPC unavailable",
+    ],
     ["transport unavailable", "transport unavailable"],
   ])("turns a rejected RPC into an error toast", async (failure, message) => {
     const { command, execute, show } = setup();
