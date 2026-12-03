@@ -1,6 +1,15 @@
+import { mkdir, mkdtemp, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { Router, mapContainerCwd, shellQuote } from "../src/router.js";
+import {
+  Router,
+  mapContainerCwd,
+  normalizeShellCwd,
+  shellQuote,
+} from "../src/router.js";
 
 describe("shellQuote", () => {
   it.each([
@@ -44,6 +53,50 @@ describe("mapContainerCwd", () => {
       );
     },
   );
+});
+
+describe("normalizeShellCwd", () => {
+  it.each([
+    ["/host/project", "/workspaces/project", "/workspaces/project", "/host/project"],
+    [
+      "/host/project",
+      "/workspaces/project/src/deep",
+      "/workspaces/project",
+      "/host/project/src/deep",
+    ],
+    [
+      "/host/my app",
+      "/workspaces/my app/src",
+      "/workspaces/my app",
+      "/host/my app/src",
+    ],
+    [
+      "/host/project",
+      "/workspaces/project//src/./deep",
+      "/workspaces/project",
+      "/host/project/src/deep",
+    ],
+    [
+      "/host/project",
+      "/workspaces/project-other",
+      "/workspaces/project",
+      "/workspaces/project-other",
+    ],
+    [
+      "/host/project",
+      "/workspaces/project/../other",
+      "/workspaces/project",
+      "/workspaces/project/../other",
+    ],
+    [
+      "/host/project",
+      "/host/project/src",
+      "/workspaces/project",
+      "/host/project/src",
+    ],
+  ])("maps %s and %s against %s to %s", (project, cwd, containerRoot, expected) => {
+    expect(normalizeShellCwd(project, cwd, containerRoot)).toBe(expected);
+  });
 });
 
 describe("Router", () => {
@@ -155,6 +208,95 @@ describe("Router", () => {
     ).resolves.toBe(
       `devcontainer exec --container-id 'container-full-id' --config '/host/project/.devcontainer/devcontainer.json' /bin/sh -lc 'cd '"'"'/workspaces/project/src dir'"'"' && printf '"'"'%s\\n'"'"' "hello"'`,
     );
+  });
+
+  it.each([
+    ["nested container workdir", "/workspaces/project/src"],
+    ["nonexistent container workdir", "/workspaces/project/future/output"],
+  ])("normalizes a %s", async (_name, cwd) => {
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({
+        code: 0,
+        stdout: "/workspaces/project\n",
+        stderr: "",
+      }),
+    });
+
+    await expect(router.wrap("/host/project", cwd, "pwd")).resolves.toBe(
+      `devcontainer exec --container-id 'container-id' /bin/sh -lc 'cd '"'"'${cwd}'"'"' && pwd'`,
+    );
+  });
+
+  it("continues to map a host workdir", async () => {
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({
+        code: 0,
+        stdout: "/workspaces/project\n",
+        stderr: "",
+      }),
+    });
+
+    await expect(
+      router.wrap("/host/project", "/host/project/src", "pwd"),
+    ).resolves.toContain(`cd '"'"'/workspaces/project/src'"'"' && pwd`);
+  });
+
+  it("rejects a container workspace prefix sibling", async () => {
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({
+        code: 0,
+        stdout: "/workspaces/project\n",
+        stderr: "",
+      }),
+    });
+
+    await expect(
+      router.wrap("/host/project", "/workspaces/project-other", "pwd"),
+    ).rejects.toThrow(/outside/i);
+  });
+
+  it("rejects a normalized container workdir whose host symlink escapes the project", async () => {
+    const root = await mkdtemp(join(tmpdir(), "router-container-cwd-"));
+    const project = join(root, "project");
+    const outside = join(root, "outside");
+    await mkdir(project);
+    await mkdir(outside);
+    await symlink(outside, join(project, "linked-outside"));
+    const router = new Router({
+      state: { isEnabled: async () => true },
+      discover: async () => ({
+        id: "container-id",
+        name: "project",
+        match: "label",
+      }),
+      run: async () => ({
+        code: 0,
+        stdout: "/workspaces/project\n",
+        stderr: "",
+      }),
+    });
+
+    await expect(
+      router.wrap(project, "/workspaces/project/linked-outside", "pwd"),
+    ).rejects.toThrow(/outside/i);
   });
 
   it("omits an unreadable config from both the probe and wrapper", async () => {

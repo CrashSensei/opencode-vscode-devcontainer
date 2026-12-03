@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
-import { isAbsolute, posix, relative, sep } from "node:path";
+import { isAbsolute, join, posix, relative, sep } from "node:path";
 
 import {
   discoverContainer,
@@ -33,6 +33,23 @@ export function mapContainerCwd(
   return suffix
     ? posix.join(containerProjectRoot, ...suffix.split(sep))
     : containerProjectRoot;
+}
+
+export function normalizeShellCwd(
+  project: string,
+  cwd: string,
+  containerProjectRoot: string,
+): string {
+  const suffix = posix.relative(containerProjectRoot, cwd);
+  if (
+    suffix === ".." ||
+    suffix.startsWith("../") ||
+    posix.isAbsolute(suffix)
+  ) {
+    return cwd;
+  }
+
+  return suffix ? join(project, ...suffix.split("/")) : project;
 }
 
 export interface RouterDependencies {
@@ -74,11 +91,11 @@ export class Router {
     }
 
     try {
-      const [root, canonicalCwd] = await Promise.all([
-        canonicalPath(project),
-        canonicalPath(cwd),
-      ]);
+      const root = await canonicalPath(project);
       const { selection, containerRoot, configPath } = await this.resolve(root);
+      const canonicalCwd = await canonicalPath(
+        normalizeShellCwd(root, cwd, containerRoot),
+      );
       const containerCwd = mapContainerCwd(root, canonicalCwd, containerRoot);
       const innerCommand = `cd ${shellQuote(containerCwd)} && ${command}`;
       const configArgument = configPath
