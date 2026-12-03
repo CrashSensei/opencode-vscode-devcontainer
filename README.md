@@ -7,10 +7,10 @@ Run OpenCode on the host while routing shell commands into the VS Code devcontai
 - Linux or macOS
 - Docker
 - Dev Containers CLI 0.91.0 or newer with `exec --container-id`
-- OpenCode V1 1.18.29 or newer, or OpenCode V2
+- OpenCode V1 1.18.29 or newer, or the OpenCode V2 TUI
 
 OpenCode V1 versions older than 1.18.29 are explicitly unsupported because they cannot load the dual V1/V2 package entrypoint.
-V2 compatibility is tested against the `@opencode/plugin` 2.4.1 API and its Node host fixture.
+V2 compatibility is tested against the `@opencode/plugin` 2.4.1 server, TUI, RPC, and experimental GUI APIs.
 
 ## Install From Git
 
@@ -36,7 +36,7 @@ V1 configuration:
 }
 ```
 
-On the first V1 process after Git auto-install, the `vs_devcontainer` custom tool is available immediately, but V1 has already discovered slash commands before the plugin can install its managed command shim. During that run, ask OpenCode to use the `vs_devcontainer` tool with action `on`, `status`, or `off`. If managed shim installation succeeds, restart OpenCode once to make `/vs-devcontainer` available. A collision, permission error, or symlink at the command path is reported to stderr without disabling the immediate custom tool or routing hooks. V2 registers `/vs-devcontainer` immediately and does not require this restart.
+On the first V1 process after Git auto-install, the `vs_devcontainer` custom tool is available immediately, but V1 has already discovered slash commands before the plugin can install its managed command shim. During that run, ask OpenCode to use the `vs_devcontainer` tool with action `on`, `status`, or `off`. If managed shim installation succeeds, restart OpenCode once to make `/vs-devcontainer` available. A collision, permission error, or symlink at the command path is reported to stderr without disabling the immediate custom tool or routing hooks. The V2 TUI registers `/vs-devcontainer` immediately and does not require this restart.
 
 Replace `ACCOUNT/REPOSITORY` with this repository's GitHub location. Git branches, tags, commit hashes, HTTPS URLs, and SSH URLs use OpenCode's standard Git package syntax.
 
@@ -53,6 +53,8 @@ For V1's first process after installation, use the immediate custom tool alterna
 /vs-devcontainer status
 /vs-devcontainer off
 ```
+
+In OpenCode V2, these commands execute through the plugin's server RPC and display their results directly as TUI toasts. The invocation and result do not enter session history or agent context. OpenCode Desktop does not currently support these controls; invoking `/vs-devcontainer` there displays an explicit unsupported-client error instead of contacting the controller.
 
 Activation is persisted per canonical project path and shared between supported V1 and V2 installations. Container IDs and path mappings are rediscovered for every command, so rebuilding the VS Code container does not require reactivation.
 
