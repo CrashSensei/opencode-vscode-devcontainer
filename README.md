@@ -56,6 +56,8 @@ For V1's first process after installation, use the immediate custom tool alterna
 
 Activation is persisted per canonical project path and shared between supported V1 and V2 installations. Container IDs and path mappings are rediscovered for every command, so rebuilding the VS Code container does not require reactivation.
 
+When setting a shell tool's `workdir`, use the host project path (or a descendant). The plugin maps it to the container workspace shown by `/vs-devcontainer status`. If a shell command returns a container workspace path and it is reused as `workdir`, the plugin defensively normalizes that recognized path back to the host project mapping.
+
 ## Execution Boundary
 
 - OpenCode, credentials, session history, configuration, and file tools run on the host.

@@ -109,19 +109,25 @@ describe("Controller", () => {
   });
 
   it("reports the current enabled container with its full ID and workspace", async () => {
-    const controller = new Controller(project, {
+    const controller = new Controller("/host/my project", {
       state: {
         isEnabled: async () => true,
         setEnabled: async () => undefined,
       },
-      router: { resolve: async () => target() },
+      router: {
+        resolve: async () => ({
+          ...target(),
+          containerRoot: "/workspaces/my project",
+        }),
+      },
     });
 
     await expect(controller.execute("status")).resolves.toBe(
       [
-        "Devcontainer routing enabled for /host/project.",
+        "Devcontainer routing enabled for /host/my project.",
         `Container: project-dev (${fullId})`,
-        "Container workspace: /workspaces/project",
+        "Container workspace: /workspaces/my project",
+        "Shell tool workdir: use the host path /host/my project (or a descendant), not the container workspace path; the plugin maps it automatically.",
       ].join("\n"),
     );
   });

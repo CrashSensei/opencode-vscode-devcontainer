@@ -90,6 +90,7 @@ export class Controller {
       `Devcontainer routing enabled for ${project}.`,
       `Container: ${resolution.selection.name} (${resolution.selection.id})`,
       `Container workspace: ${resolution.containerRoot}`,
+      `Shell tool workdir: use the host path ${project} (or a descendant), not the container workspace path; the plugin maps it automatically.`,
     ].join("\n");
   }
 }
