@@ -19,6 +19,7 @@ import {
   setupV2,
   type V2RegistrationContext,
 } from "../src/v2.js";
+import { DevcontainerRpc } from "../src/rpc.js";
 
 describe("plugin adapters", () => {
   it("exposes the official dual plugin contract", () => {
@@ -340,9 +341,9 @@ describe("V1 command shim", () => {
 });
 
 describe("V2 adapter", () => {
-  it("registers shell routing and returns command results through a synthetic message", async () => {
+  it("registers shell routing and exposes controller commands through RPC", async () => {
     const disposeShell = vi.fn(async () => undefined);
-    const disposeCommand = vi.fn(async () => undefined);
+    const disposeRpc = vi.fn(async () => undefined);
     let shellHook: ((event: {
       command: string;
       cwd: string;
@@ -350,13 +351,15 @@ describe("V2 adapter", () => {
       shell: string;
       env: Record<string, string | undefined>;
     }) => Promise<void>) | undefined;
-    type CommandEditor = Parameters<
-      Parameters<V2RegistrationContext["command"]["transform"]>[0]
-    >[0];
-    type CommandDefinition = Parameters<CommandEditor["add"]>[0];
-    let command: CommandDefinition | undefined;
-    const synthetic = vi.fn(async () => ({}) as never);
-    const context: V2RegistrationContext = {
+    let implementation:
+      | {
+          execute(
+            input: { input: string },
+            context: unknown,
+          ): Promise<{ text: string }>;
+        }
+      | undefined;
+    const context = {
       shell: {
         hook: vi.fn(async (name, callback) => {
           expect(name).toBe("create.before");
@@ -364,18 +367,20 @@ describe("V2 adapter", () => {
           return { dispose: disposeShell };
         }),
       },
-      command: {
-        transform: vi.fn(async (transform) => {
-          transform({
-            add: (definition: CommandDefinition) => (command = definition),
-          });
-          return { dispose: disposeCommand };
+      rpc: {
+        register: vi.fn(async (definition, handlers) => {
+          expect(definition).toBe(DevcontainerRpc);
+          implementation = handlers as typeof implementation;
+          return { dispose: disposeRpc };
         }),
       },
-      session: { synthetic },
-    };
+    } as unknown as V2RegistrationContext;
     const router = { wrap: vi.fn(async () => "wrapped") };
-    const execute = vi.fn(async (action?: string) => `result:${action}`);
+    const failure = new Error("controller failure");
+    const execute = vi.fn(async (action?: string) => {
+      if (action === "fail") throw failure;
+      return `result:${action}`;
+    });
 
     const cleanup = await registerV2(
       context,
@@ -392,31 +397,16 @@ describe("V2 adapter", () => {
     };
     await shellHook!(event);
     expect(event.command).toBe("wrapped");
-    expect(command).toMatchObject({
-      name: "vs-devcontainer",
-      description: expect.any(String),
-    });
-
-    for (const action of ["on", "off", "status", ""]) {
-      await command!.execute({
-        sessionID: "session-1",
-        prompt: { text: action },
-        delivery: "steer",
-      } as never);
-    }
-    expect(execute.mock.calls).toEqual([
-      ["on"],
-      ["off"],
-      ["status"],
-      [""],
-    ]);
-    expect(synthetic).toHaveBeenLastCalledWith({
-      sessionID: "session-1",
-      text: "result:",
-    });
+    await expect(
+      implementation!.execute({ input: "status" }, {}),
+    ).resolves.toEqual({ text: "result:status" });
+    await expect(
+      implementation!.execute({ input: "fail" }, {}),
+    ).rejects.toBe(failure);
+    expect(execute.mock.calls).toEqual([["status"], ["fail"]]);
 
     await cleanup();
     expect(disposeShell).toHaveBeenCalledOnce();
-    expect(disposeCommand).toHaveBeenCalledOnce();
+    expect(disposeRpc).toHaveBeenCalledOnce();
   });
 });
